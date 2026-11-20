@@ -10,12 +10,11 @@
     "name": "Name",
     "cancel": "Cancel",
     "back": "Back",
-    "or": "or",
     "close": "Close",
     "retry": "Try again",
     "showPassword": "Show password",
     "hidePassword": "Hide password",
-    "devModeBanner": "Demo mode: data is stored only in this browser"
+    "devModeBanner": "Demo mode: chat answers are samples, and conversations are stored only in this browser"
   },
   "header": {
     "language": "Language",
@@ -32,8 +31,7 @@
       "subtitle": "Welcome back. Sign in to continue your conversation.",
       "submit": "Sign in",
       "noAccount": "Don't have an account?",
-      "register": "Sign up",
-      "forgot": "Forgot password?"
+      "register": "Sign up"
     },
     "register": {
       "title": "Create account",
@@ -41,45 +39,14 @@
       "submit": "Create account",
       "haveAccount": "Already have an account?",
       "login": "Sign in",
-      "passwordHint": "At least 8 characters"
-    },
-    "verify": {
-      "title": "Verify your email",
-      "subtitle": "We sent a 6-digit code to {{email}}.",
-      "code": "Verification code",
-      "submit": "Verify",
-      "resend": "Send a new code",
-      "resendIn": "New code in {{seconds}}s",
-      "resent": "A new code has been sent",
-      "devCode": "Demo mode: the code is {{code}}"
-    },
-    "forgot": {
-      "title": "Reset password",
-      "subtitle": "Enter your email and we'll send you a reset code.",
-      "submit": "Send code",
-      "sent": "If an account exists for this email, we've sent a reset code."
-    },
-    "reset": {
-      "title": "New password",
-      "subtitle": "Enter the code from the email and your new password.",
-      "newPassword": "New password",
-      "submit": "Save password",
-      "success": "Password changed. You can sign in now."
-    },
-    "google": {
-      "continue": "Continue with Google",
-      "mock": "Continue with Google (demo)"
+      "passwordHint": "At least 8 characters",
+      "created": "Account created. Please sign in."
     },
     "logout": "Sign out",
-    "logoutAll": "Sign out of all devices",
-    "recaptchaNotice": "This site is protected by reCAPTCHA. Google's Privacy Policy and Terms of Service apply.",
     "errors": {
       "invalidCredentials": "Email or password is incorrect.",
-      "emailNotVerified": "Your email isn't verified yet.",
-      "invalidCode": "The code is incorrect or has expired.",
-      "rateLimited": "Too many attempts. Please try again in a moment.",
-      "captcha": "Security check failed. Refresh the page and try again.",
-      "google": "Google sign-in failed.",
+      "userExists": "An account with this email already exists.",
+      "invalidPassword": "Password must be at least 8 characters.",
       "sessionExpired": "Your session has expired. Please sign in again."
     }
   },
@@ -89,8 +56,7 @@
     "passwordMin": "Password must be at least 8 characters",
     "passwordMax": "Password is too long",
     "passwordsMatch": "Passwords don't match",
-    "nameMin": "Name must be at least 2 characters",
-    "code": "The code must be 6 digits"
+    "nameMin": "Name must be at least 2 characters"
   },
   "errors": {
     "generic": "Something went wrong. Please try again.",

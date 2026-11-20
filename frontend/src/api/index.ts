@@ -2,11 +2,14 @@ import type { Api } from './client';
 import { realApi } from './realApi';
 
 /**
- * The rest of the app imports `api` and never cares whether it's the mock or the real backend.
- * The mock is loaded with a dynamic import so that, when it's disabled, the bundler drops it
- * entirely (a static import would ship it, because the module has side effects).
+ * The rest of the app imports `api` and never cares whether chat is mocked.
+ * Auth is always the real backend. Chat uses the in-browser mock until the chat backend exists; the mock is
+ * loaded with a dynamic import so that, when it's disabled, the bundler drops it entirely.
  */
-export const api: Api = __USE_MOCK_API__ ? (await import('./mock/mockApi')).mockApi : realApi;
+export const api: Api = {
+  auth: realApi.auth,
+  chat: __USE_MOCK_CHAT__ ? (await import('./mock/mockChatApi')).mockChatApi : realApi.chat,
+};
 
 export * from './types';
-export { onSessionExpired } from './http';
+export { onUnauthorized } from './http';

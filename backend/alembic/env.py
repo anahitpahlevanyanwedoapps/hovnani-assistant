@@ -6,10 +6,9 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from alembic import context
-from app import models  # noqa: F401  (registers every table on Base.metadata)
-from app.db import ensure_sqlite_dir
-from app.models import Base
-from app.settings import get_settings
+from app.core.db import ensure_sqlite_dir
+from app.core.settings import get_settings
+from app.models import Base  # importing app.models registers every table on Base.metadata
 
 config = context.config
 if config.config_file_name is not None:

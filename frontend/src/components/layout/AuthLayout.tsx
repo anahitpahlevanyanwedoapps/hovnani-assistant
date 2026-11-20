@@ -2,7 +2,6 @@ import type { ReactNode } from 'react';
 import { Box, Paper, Stack, Typography } from '@mui/material';
 import { Logo } from '@/components/common/Logo';
 import { PreferencesMenu } from '@/components/common/PreferencesMenu';
-import { DevModeBanner } from '@/components/common/DevModeBanner';
 
 interface Props {
   title: string;
@@ -14,7 +13,6 @@ interface Props {
 export function AuthLayout({ title, subtitle, children, footer }: Props) {
   return (
     <Box sx={{ minHeight: '100dvh', display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>
-      <DevModeBanner />
       <Stack
         direction="row"
         sx={{ px: { xs: 2, sm: 3 }, py: 1.5, alignItems: 'center', justifyContent: 'space-between' }}

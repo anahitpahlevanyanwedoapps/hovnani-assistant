@@ -7,16 +7,14 @@ import { useTranslation } from 'react-i18next';
 import { api } from '@/api';
 import { AuthLayout } from '@/components/layout/AuthLayout';
 import { PasswordField } from '@/components/common/PasswordField';
-import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
-import { OrDivider, RecaptchaNotice } from '@/components/auth/OrDivider';
-import { useCaptcha } from '@/auth/captcha';
+import { useAuth } from '@/auth/useAuth';
 import { errorMessage } from '@/auth/errorMessage';
 import { registerSchema, type RegisterForm } from '@/auth/schemas';
 
 export function RegisterPage() {
   const { t } = useTranslation();
   const navigate = useNavigate();
-  const captcha = useCaptcha();
+  const { login } = useAuth();
   const [error, setError] = useState<string | null>(null);
 
   const {
@@ -31,11 +29,17 @@ export function RegisterPage() {
   const onSubmit = handleSubmit(async ({ name, email, password }) => {
     setError(null);
     try {
-      const captchaToken = await captcha('register');
-      const res = await api.auth.register({ name, email, password, captchaToken });
-      navigate('/verify-email', { state: { email: res.email, devCode: res.devCode } });
+      await api.auth.register({ name, email, password });
     } catch (err) {
       setError(errorMessage(err, t));
+      return;
+    }
+    try {
+      await login(email, password);
+      // GuestRoute now redirects to /chat
+    } catch {
+      // The account exists; only the automatic sign-in failed (e.g. network). Let the user sign in by hand.
+      navigate('/login', { replace: true, state: { notice: t('auth.register.created') } });
     }
   });
 
@@ -62,8 +66,6 @@ export function RegisterPage() {
           {error}
         </Alert>
       )}
-      <GoogleSignInButton onError={setError} />
-      <OrDivider />
 
       <Box component="form" noValidate onSubmit={onSubmit}>
         <Stack spacing={2}>
@@ -99,7 +101,6 @@ export function RegisterPage() {
           </Button>
         </Stack>
       </Box>
-      <RecaptchaNotice />
     </AuthLayout>
   );
 }

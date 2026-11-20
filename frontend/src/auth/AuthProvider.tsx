@@ -1,17 +1,18 @@
 import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, onSessionExpired, type AuthResponse, type User } from '@/api';
+import { api, onUnauthorized, type RegisterRequest, type User } from '@/api';
 
 type AuthStatus = 'loading' | 'authenticated' | 'anonymous';
 
 export interface AuthContextValue {
   status: AuthStatus;
   user: User | null;
-  /** set after a successful login/verify; updates the context */
-  acceptSession: (res: AuthResponse) => void;
+  /** login → the backend sets the "session" cookie → load the user */
+  login: (email: string, password: string) => Promise<void>;
+  /** register, then sign in automatically */
+  register: (body: RegisterRequest) => Promise<void>;
   logout: () => Promise<void>;
-  logoutAll: () => Promise<void>;
-  /** true when the session ended on its own (refresh failed) — the login page shows a notice */
+  /** true when the session ended on its own (a protected call got 401); the login page shows a notice */
   sessionExpired: boolean;
 }
 
@@ -23,15 +24,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [sessionExpired, setSessionExpired] = useState(false);
 
-  // On app start: the access token is gone (memory only), so try to restore the
-  // session from the httpOnly refresh cookie.
+  // On app start: the cookie (if any) is invisible to JS, so ask the backend who we are.
   useEffect(() => {
     let cancelled = false;
     api.auth
-      .refresh()
-      .then((res) => {
+      .me()
+      .then((me) => {
         if (cancelled) return;
-        setUser(res.user);
+        setUser(me);
         setStatus('authenticated');
       })
       .catch(() => {
@@ -42,49 +42,51 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
-  // A request got 401 and refreshing failed → the session is over.
-  useEffect(
-    () =>
-      onSessionExpired(() => {
-        setUser(null);
-        setStatus('anonymous');
-        setSessionExpired(true);
-        queryClient.clear();
-      }),
-    [queryClient],
-  );
-
-  const acceptSession = useCallback((res: AuthResponse) => {
-    setUser(res.user);
-    setStatus('authenticated');
-    setSessionExpired(false);
-  }, []);
-
   const endLocalSession = useCallback(() => {
     setUser(null);
     setStatus('anonymous');
     queryClient.clear(); // never leak one user's cached chats to the next
   }, [queryClient]);
 
+  // A protected call got 401 → the session is over (ProtectedRoute then redirects to /login).
+  useEffect(
+    () =>
+      onUnauthorized(() => {
+        endLocalSession();
+        setSessionExpired(true);
+      }),
+    [endLocalSession],
+  );
+
+  const login = useCallback(async (email: string, password: string) => {
+    await api.auth.login({ email, password });
+    const me = await api.auth.me();
+    setUser(me);
+    setStatus('authenticated');
+    setSessionExpired(false);
+  }, []);
+
+  const register = useCallback(
+    async (body: RegisterRequest) => {
+      await api.auth.register(body);
+      await login(body.email, body.password);
+    },
+    [login],
+  );
+
   const logout = useCallback(async () => {
     try {
       await api.auth.logout();
-    } finally {
-      endLocalSession();
-    }
-  }, [endLocalSession]);
-
-  const logoutAll = useCallback(async () => {
-    try {
-      await api.auth.logoutAll();
+    } catch {
+      // already signed out on the server (401) or offline: clear locally either way
     } finally {
       endLocalSession();
     }
   }, [endLocalSession]);
 
   const value = useMemo(
-    () => ({ status, user, acceptSession, logout, logoutAll, sessionExpired }),
-    [status, user, acceptSession, logout, logoutAll, sessionExpired],
+    () => ({ status, user, login, register, logout, sessionExpired }),
+    [status, user, login, register, logout, sessionExpired],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

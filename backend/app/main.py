@@ -1,13 +1,16 @@
+"""FastAPI app: only wiring. Every router is mounted under /api."""
+
 from fastapi import APIRouter, FastAPI
 
-app = FastAPI(title="Hovnani Assistant API", docs_url="/api/docs", openapi_url="/api/openapi.json")
+from app import health
+from app.auth import router as auth
+
+app = FastAPI(
+    title="Hovnani Assistant API", docs_url="/api/docs", redoc_url=None, openapi_url="/api/openapi.json"
+)
 
 api = APIRouter(prefix="/api")
-
-
-@api.get("/health", tags=["health"])
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
-
+api.include_router(health.router)  # GET  /api/health
+api.include_router(auth.router)  # POST /api/auth/{register,login,logout}, GET /api/users/me
 
 app.include_router(api)

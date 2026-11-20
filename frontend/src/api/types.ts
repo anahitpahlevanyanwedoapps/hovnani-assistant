@@ -3,65 +3,30 @@
  * Keep in sync with ../../docs/api-contract.md (the backend implements exactly this).
  */
 
-export type Role = 'user' | 'admin';
+// ---------- Auth ----------
 
+/** GET /api/users/me (FastAPI Users). */
 export interface User {
   id: string;
   email: string;
   name: string;
-  role: Role;
-  emailVerified: boolean;
-  avatarUrl?: string | null;
+  isActive: boolean;
+  isSuperuser: boolean;
+  isVerified: boolean;
+  createdAt: string;
 }
 
-/** Returned by login / google / verify-email / refresh. The refresh token is NOT here — it's an httpOnly cookie. */
-export interface AuthResponse {
-  accessToken: string;
-  /** seconds until the access token expires */
-  expiresIn: number;
-  user: User;
-}
-
+/** POST /api/auth/register (JSON). */
 export interface RegisterRequest {
   name: string;
   email: string;
   password: string;
-  captchaToken: string;
 }
 
-export interface RegisterResponse {
-  email: string;
-  verificationRequired: true;
-  /** Only ever set by the mock API so you can test without SMTP. */
-  devCode?: string;
-}
-
+/** POST /api/auth/login: sent form-encoded as username=<email>&password=… */
 export interface LoginRequest {
   email: string;
   password: string;
-  captchaToken: string;
-}
-
-export interface VerifyEmailRequest {
-  email: string;
-  code: string;
-}
-
-export interface EmailWithCaptcha {
-  email: string;
-  captchaToken: string;
-}
-
-export interface ResetPasswordRequest {
-  email: string;
-  code: string;
-  newPassword: string;
-}
-
-/** Message returned for "if the email exists, we sent a code" style endpoints. */
-export interface AcceptedResponse {
-  ok: true;
-  devCode?: string;
 }
 
 // ---------- Chat ----------
@@ -122,21 +87,23 @@ export interface SendMessageResponse {
 
 // ---------- Errors ----------
 
-/** Machine-readable error codes the backend returns as { "code": "...", "message": "..." } */
-export type ApiErrorCode =
-  | 'invalid_credentials'
-  | 'email_not_verified'
-  | 'email_taken'
-  | 'invalid_code'
-  | 'rate_limited'
-  | 'captcha_failed'
-  | 'google_failed'
-  | 'unauthorized'
-  | 'forbidden'
-  | 'not_found'
-  | 'validation_error'
-  | 'network_error'
-  | 'unknown';
+/**
+ * Error codes the UI understands. The upper-case ones are FastAPI Users' `detail` values;
+ * the rest come from the HTTP status or from the client itself.
+ */
+export const KNOWN_ERROR_CODES = [
+  'REGISTER_USER_ALREADY_EXISTS',
+  'REGISTER_INVALID_PASSWORD',
+  'LOGIN_BAD_CREDENTIALS',
+  'unauthorized',
+  'forbidden',
+  'not_found',
+  'validation_error',
+  'rate_limited',
+  'network_error',
+  'unknown',
+] as const;
+export type ApiErrorCode = (typeof KNOWN_ERROR_CODES)[number];
 
 export class ApiError extends Error {
   readonly status: number;

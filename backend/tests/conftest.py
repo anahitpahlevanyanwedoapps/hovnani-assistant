@@ -12,7 +12,7 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
-from app.db import create_engine, get_async_session  # noqa: E402
+from app.core.db import create_engine, get_async_session  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
 

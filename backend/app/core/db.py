@@ -5,7 +5,7 @@ from sqlalchemy import event
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker, create_async_engine
 
-from app.settings import get_settings
+from app.core.settings import get_settings
 
 
 def ensure_sqlite_dir(url: str) -> None:

@@ -2,10 +2,10 @@ import { Box } from '@mui/material';
 import { useTranslation } from 'react-i18next';
 import { config } from '@/config';
 
-/** Thin strip shown while the in-browser mock API is active, so nobody mistakes it for production. */
+/** Thin strip shown while chat answers come from the in-browser mock, so nobody mistakes them for real ones. */
 export function DevModeBanner() {
   const { t } = useTranslation();
-  if (!config.useMockApi) return null;
+  if (!config.useMockChat) return null;
   return (
     <Box
       role="status"

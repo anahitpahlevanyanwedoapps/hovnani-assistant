@@ -1,35 +1,23 @@
-import axios, { AxiosError, isAxiosError, type AxiosRequestConfig } from 'axios';
-import createAuthRefresh, { type AxiosAuthRefreshRequestConfig } from 'axios-auth-refresh';
+import axios, { isAxiosError, type AxiosRequestConfig } from 'axios';
 import { config } from '@/config';
-import { ApiError, type ApiErrorCode, type AuthResponse } from './types';
+import { ApiError, KNOWN_ERROR_CODES, type ApiErrorCode } from './types';
 
 /**
- * HTTP layer = axios + axios-auth-refresh.
+ * HTTP layer = one axios instance.
  *
- * Security model:
- *  - Access token (short-lived JWT) lives ONLY in memory (tokenStore) — never localStorage.
- *  - Refresh token is an httpOnly cookie set by the backend; JS never sees it (`withCredentials` sends it).
- *  - Every request sends `X-Requested-With` so the backend can reject cross-site requests (CSRF).
- *  - On 401, axios-auth-refresh pauses other requests, calls /auth/refresh ONCE, then retries them.
+ *  - Session = httpOnly cookie "session" set by the backend. JS never sees it; `withCredentials` sends it.
+ *  - Every request sends `X-Requested-With` (same-origin XHR marker).
+ *  - A 401 from a protected call means the session is over: listeners (AuthProvider) clear the user,
+ *    and the route guard sends the user to /login.
  */
 
-// ---------- token store (memory only) ----------
-let accessToken: string | null = null;
-export const tokenStore = {
-  get: () => accessToken,
-  set: (token: string | null) => {
-    accessToken = token;
-  },
-};
-
-// ---------- session-expired event (AuthProvider listens) ----------
-const sessionExpiredListeners = new Set<() => void>();
-export function onSessionExpired(listener: () => void): () => void {
-  sessionExpiredListeners.add(listener);
-  return () => sessionExpiredListeners.delete(listener);
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** true for public calls (login, register, logout, start-up /users/me): their 401 isn't "session expired" */
+    skipAuthRedirect?: boolean;
+  }
 }
 
-// ---------- axios instance ----------
 export const http = axios.create({
   baseURL: config.apiBaseUrl,
   withCredentials: true,
@@ -37,60 +25,40 @@ export const http = axios.create({
   headers: { 'X-Requested-With': 'XMLHttpRequest' },
 });
 
-// Attach the current access token to every request (also to retries after a refresh).
-http.interceptors.request.use((req) => {
-  const token = tokenStore.get();
-  if (token) req.headers.Authorization = `Bearer ${token}`;
-  return req;
-});
-
-// ---------- refresh ----------
-// The app also calls refresh directly on start-up; share one in-flight call so the
-// refresh token is never used twice at the same time (rotation would revoke it).
-let refreshPromise: Promise<AuthResponse> | null = null;
-
-export function refreshSession(): Promise<AuthResponse> {
-  refreshPromise ??= http
-    .post<AuthResponse>('/auth/refresh', undefined, { skipAuthRefresh: true } as AxiosAuthRefreshRequestConfig)
-    .then((res) => {
-      tokenStore.set(res.data.accessToken);
-      return res.data;
-    })
-    .finally(() => {
-      refreshPromise = null;
-    });
-  return refreshPromise;
+// ---------- session-ended event (AuthProvider listens) ----------
+const unauthorizedListeners = new Set<() => void>();
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => unauthorizedListeners.delete(listener);
 }
 
-createAuthRefresh(
-  http,
-  async () => {
-    try {
-      await refreshSession();
-    } catch (err) {
-      tokenStore.set(null);
-      sessionExpiredListeners.forEach((l) => l());
-      throw err;
-    }
-  },
-  {
-    statusCodes: [401],
-    // false = requests that fail with 401 *while* a refresh is running also wait for that same refresh
-    // (the lib still makes only one refresh call). With the default (true) they'd be rejected instead.
-    deduplicateRefresh: false,
-  },
-);
-
 // ---------- errors: turn every failure into our ApiError ----------
-// Registered AFTER the refresh interceptor so that one still sees the raw 401.
-http.interceptors.response.use(undefined, (error: unknown) => Promise.reject(toApiError(error)));
+http.interceptors.response.use(undefined, (error: unknown) => {
+  const apiError = toApiError(error);
+  if (
+    apiError instanceof ApiError &&
+    apiError.status === 401 &&
+    isAxiosError(error) &&
+    !error.config?.skipAuthRedirect
+  ) {
+    unauthorizedListeners.forEach((l) => l());
+  }
+  return Promise.reject(apiError);
+});
 
 function toApiError(error: unknown): unknown {
   if (error instanceof ApiError || axios.isCancel(error)) return error;
   if (!isAxiosError(error)) return error;
-  if (!error.response) return new ApiError(0, 'network_error'); // offline, DNS, timeout, CORS…
-  const { status, data } = error.response as { status: number; data?: { code?: ApiErrorCode; message?: string } };
-  return new ApiError(status, data?.code ?? statusToCode(status), data?.message);
+  if (!error.response) return new ApiError(0, 'network_error'); // offline, DNS, timeout…
+  const { status, data } = error.response as { status: number; data?: { detail?: unknown } };
+  // FastAPI Users: { detail: "LOGIN_BAD_CREDENTIALS" } or { detail: { code: "REGISTER_INVALID_PASSWORD", reason } }
+  const detail = data?.detail;
+  const raw = typeof detail === 'string' ? detail : (detail as { code?: unknown } | null | undefined)?.code;
+  return new ApiError(status, isKnownCode(raw) ? raw : statusToCode(status));
+}
+
+function isKnownCode(value: unknown): value is ApiErrorCode {
+  return typeof value === 'string' && (KNOWN_ERROR_CODES as readonly string[]).includes(value);
 }
 
 function statusToCode(status: number): ApiErrorCode {
@@ -111,13 +79,10 @@ function statusToCode(status: number): ApiErrorCode {
 }
 
 // ---------- tiny typed helpers ----------
-/** Public endpoints (login, register…) must never trigger a refresh: their 401 means "wrong password". */
-export const publicRequest: AxiosAuthRefreshRequestConfig = { skipAuthRefresh: true };
+export const publicRequest: AxiosRequestConfig = { skipAuthRedirect: true };
 
 export const api = {
   get: <T>(url: string, cfg?: AxiosRequestConfig) => http.get<T>(url, cfg).then((r) => r.data),
   post: <T>(url: string, body?: unknown, cfg?: AxiosRequestConfig) => http.post<T>(url, body, cfg).then((r) => r.data),
   delete: <T = void>(url: string, cfg?: AxiosRequestConfig) => http.delete<T>(url, cfg).then((r) => r.data),
 };
-
-export type { AxiosError };
