@@ -37,7 +37,7 @@ async def test_empty_or_too_long_question_is_blocked(question: str, monkeypatch:
     assert final["status"] == "blocked"
     assert "answer" not in visited
     assert visited == ["guardrails", "refuse"]
-    assert final["answer"] == REFUSALS["hy"]
+    assert final["answer"] == REFUSALS["invalid_input"]["hy"]
 
 
 async def test_2000_chars_is_still_allowed() -> None:
@@ -47,7 +47,7 @@ async def test_2000_chars_is_still_allowed() -> None:
 
 async def test_refusal_follows_language() -> None:
     _, final = await run_nodes({"question": "", "language": "en"})
-    assert final["answer"] == REFUSALS["en"]
+    assert final["answer"] == REFUSALS["invalid_input"]["en"]
     assert final["answer"].startswith("Sorry")
 
 
@@ -85,4 +85,4 @@ async def test_history_and_passages_reach_the_model(monkeypatch: pytest.MonkeyPa
 
 def test_graph_has_expected_nodes() -> None:
     names = set(build_graph().get_graph().nodes) - {"__start__", "__end__"}
-    assert names == {"guardrails", "route", "retrieve", "answer", "output_check", "refuse"}
+    assert names == {"guardrails", "route", "retrieve", "answer", "output_check", "refuse", "emergency"}

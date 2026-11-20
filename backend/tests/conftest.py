@@ -4,7 +4,10 @@ import os
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters-long"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"  # in-memory
 os.environ["COOKIE_SECURE"] = "false"
-os.environ["LLM_PROVIDER"] = "fake"  # tests never call a real model, whatever backend/.env says
+# tests never call AWS, whatever backend/.env says
+os.environ["LLM_PROVIDER"] = "fake"
+os.environ["GUARDRAIL_PROVIDER"] = "none"
+os.environ["EMERGENCY_PROVIDER"] = "fake"
 
 from collections.abc import AsyncIterator  # noqa: E402
 

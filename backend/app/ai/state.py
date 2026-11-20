@@ -20,3 +20,18 @@ class ChatState(TypedDict, total=False):
     status: Status | None
     # suggestion of human help, e.g. {"kind": "medical", "urgent": True}
     referral: dict | None
+    # set by the guardrails node; never contains the user's text:
+    # {"decision": "allow" | "block" | "emergency", "reason": GuardReason, "filters": ["PROMPT_ATTACK", ...]}
+    guard: dict | None
+
+
+GuardDecision = Literal["allow", "block", "emergency"]
+GuardReason = Literal[
+    "none", "invalid_input", "prompt_injection", "harmful", "denied_topic", "emergency", "guardrail_error"
+]
+
+
+def make_guard(
+    decision: GuardDecision, reason: GuardReason = "none", filters: list[str] | None = None
+) -> dict:
+    return {"decision": decision, "reason": reason, "filters": filters or []}
