@@ -1,4 +1,5 @@
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -15,6 +16,13 @@ class Settings(BaseSettings):
     # true behind HTTPS (production); false for http://localhost
     cookie_secure: bool = False
     database_url: str = "sqlite+aiosqlite:///./data/assistant.db"
+
+    # --- AI (app/ai) ---
+    # "fake" = canned streaming answer, no network or AWS needed; "bedrock" = AWS Bedrock (Converse API)
+    llm_provider: Literal["fake", "bedrock"] = "fake"
+    # Used as-is: a model id or a cross-region inference profile id (e.g. "eu.…" / "us.…")
+    bedrock_model_id: str = ""
+    aws_region: str = ""
 
 
 @lru_cache

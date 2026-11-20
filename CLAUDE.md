@@ -22,9 +22,8 @@ Frontend (run in `frontend/`):
   On this dev machine port 8000 is taken by a Wacom service, so `frontend/.env.local` points it at `:8001` and the
   backend runs with `--port 8001`.
 - `npm run lint`, `npm run typecheck`, `npm run build`. There is no frontend test runner yet.
-- Auth always calls the real backend. `VITE_USE_MOCK_CHAT` (default **on** in dev and build, until the chat backend
-  exists; set it to `false` to turn it off) swaps chat for the in-browser mock in `src/api/mock/mockChatApi.ts`, loaded via
-  dynamic import so it's dropped when off.
+- Auth and chat call the real backend. `VITE_USE_MOCK_CHAT=true` (default off) swaps chat for the old in-browser mock
+  in `src/api/mock/mockChatApi.ts` for UI-only work. It's loaded via dynamic import, so it's dropped when off.
 
 Before saying a change is done, run the relevant lint, typecheck and tests, and report the results honestly.
 
@@ -37,6 +36,11 @@ Before saying a change is done, run the relevant lint, typecheck and tests, and 
 - Config only via `app/core/settings.py` (pydantic-settings, reads `backend/.env`). `SECRET_KEY` is required
   (at least 32 chars). Never hard-code secrets, and never commit `.env` or `data/`. Document new settings in `backend/.env.example`.
 - DB access through the `get_async_session` dependency (`app/core/db.py`). App connections set `PRAGMA foreign_keys=ON`.
+  An endpoint that waits on something slow (the LLM) must not hold a session: use `get_session_maker` and open
+  short sessions before and after (see `app/chat/router.py`). SQLite allows only one writer at a time.
+- Chat: `app/chat/` (router, schemas, `store.py` for DB access) + `models/chat.py` (`conversation`, `message`).
+  Every query is filtered by the signed-in user, and someone else's conversation answers 404. The AI graph
+  (`app/ai/`) never touches the DB: the router passes it the last 10 messages as history.
 - Models subclass `Base` (`app/models/base.py`), and new model modules must be imported in `app/models/__init__.py`, or
   Alembic won't see them. Every schema change gets an Alembic migration (`render_as_batch=True`
   for SQLite). Migrations intentionally run **without** foreign keys on, because batch table rebuilds could cascade-delete.
@@ -60,7 +64,9 @@ Moving to the **simplest email + password auth**: register, login, logout and `G
 session stored in SQLite, deployed as two Docker containers (nginx frontend on :8080 proxying `/api/` to the backend).
 Out of scope for now: email verification, forgot/reset password, Google sign-in, reCAPTCHA, rate limits, refresh tokens.
 Code and docs still describe those older features (JWT + refresh rotation, captcha, Google). They are being
-removed, so don't build on them. The chat API stays **mocked** on the frontend until the chat-backend task.
+removed, so don't build on them. Chat is real now: conversations and messages are stored in SQLite and answers come
+from the LangGraph graph (fake LLM by default). Answers are returned as one JSON response for now; SSE streaming
+is the next chat step.
 
 ## Rules for the upcoming chat-backend task (streaming answers, LangGraph + AWS Bedrock)
 Not part of the auth task. Apply them when the chat backend is built:

@@ -8,10 +8,9 @@ export default defineConfig(({ mode }) => {
   // '' = load every variable from .env files, not only VITE_* (DEV_API_PROXY_TARGET is dev-server only and
   // never reaches the browser bundle, because only VITE_* values are exposed to client code).
   const env = loadEnv(mode, process.cwd(), '');
-  // Auth always uses the real backend. Chat answers come from the in-browser mock (dev AND build) until the
-  // chat backend exists; set VITE_USE_MOCK_CHAT=false to call the real chat endpoints.
-  // Compile-time constant, so the bundler drops the mock entirely when it's off.
-  const useMockChat = env.VITE_USE_MOCK_CHAT !== 'false';
+  // Chat uses the real backend (conversations stored in SQLite). VITE_USE_MOCK_CHAT=true swaps in the old
+  // in-browser mock for UI work without a backend. Compile-time constant: the mock is dropped when it's off.
+  const useMockChat = env.VITE_USE_MOCK_CHAT === 'true';
   // 127.0.0.1 rather than "localhost": Node may resolve localhost to IPv6 (::1) while uvicorn listens on IPv4.
   const apiProxyTarget = env.DEV_API_PROXY_TARGET || 'http://127.0.0.1:8000';
 

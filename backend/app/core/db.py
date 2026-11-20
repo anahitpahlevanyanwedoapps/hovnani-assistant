@@ -38,5 +38,11 @@ session_maker = async_sessionmaker(engine, expire_on_commit=False)
 
 
 async def get_async_session() -> AsyncIterator[AsyncSession]:
+    """One session for the whole request. Fine for quick reads/writes."""
     async with session_maker() as session:
         yield session
+
+
+def get_session_maker() -> async_sessionmaker[AsyncSession]:
+    """For endpoints that must NOT hold a session while waiting (e.g. on the LLM): open short ones."""
+    return session_maker

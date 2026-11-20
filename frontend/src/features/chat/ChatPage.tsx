@@ -29,7 +29,7 @@ import { useConversations, useMessages, useSendMessage } from './queries';
 const SIDEBAR_WIDTH = 280;
 
 export function ChatPage() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
   const theme = useTheme();
   const isDesktop = useMediaQuery(theme.breakpoints.up('md'));
   const navigate = useNavigate();
@@ -63,7 +63,8 @@ export function ChatPage() {
     setDraft('');
     setPending({ content, conversationId });
     try {
-      const res = await sendMutation.mutateAsync({ conversationId, content });
+      const language = i18n.language === 'en' ? 'en' : 'hy';
+      const res = await sendMutation.mutateAsync({ conversationId, content, language });
       if (!conversationId) navigate(`/chat/${res.conversation.id}`, { replace: true });
     } catch (err) {
       setDraft(content); // give the text back so nothing is lost

@@ -19,6 +19,7 @@ export const realApi: Api = {
     listConversations: () => api.get<Conversation[]>('/conversations'),
     getMessages: (id) => api.get<Message[]>(`/conversations/${enc(id)}/messages`),
     deleteConversation: (id) => api.delete(`/conversations/${enc(id)}`),
-    sendMessage: (body) => api.post<SendMessageResponse>('/chat/messages', body),
+    // the answer can take up to 60 s on the server, longer than the default 30 s axios timeout
+    sendMessage: (body) => api.post<SendMessageResponse>('/chat/messages', body, { timeout: 75_000 }),
   },
 };

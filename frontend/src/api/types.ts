@@ -52,8 +52,8 @@ export interface Referral {
 }
 
 export type MessageRole = 'user' | 'assistant';
-/** answered = normal answer with sources; refused = not covered by the sources */
-export type AnswerStatus = 'answered' | 'refused';
+/** answered = normal answer; refused = not covered by the sources; blocked = the question was rejected */
+export type AnswerStatus = 'answered' | 'refused' | 'blocked';
 
 export interface Message {
   id: string;
@@ -77,6 +77,8 @@ export interface SendMessageRequest {
   /** omit to start a new conversation */
   conversationId?: string;
   content: string;
+  /** UI language; the answer is written in it */
+  language: 'hy' | 'en';
 }
 
 export interface SendMessageResponse {

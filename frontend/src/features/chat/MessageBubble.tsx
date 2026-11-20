@@ -73,7 +73,7 @@ interface AssistantProps {
 export function AssistantBubble({ message }: AssistantProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
-  const refused = message.status === 'refused';
+  const refused = message.status === 'refused' || message.status === 'blocked';
   const citations = message.citations ?? [];
 
   const copy = async () => {

@@ -4,6 +4,7 @@ import os
 os.environ["SECRET_KEY"] = "test-secret-key-that-is-at-least-32-characters-long"
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"  # in-memory
 os.environ["COOKIE_SECURE"] = "false"
+os.environ["LLM_PROVIDER"] = "fake"  # tests never call a real model, whatever backend/.env says
 
 from collections.abc import AsyncIterator  # noqa: E402
 
@@ -12,7 +13,7 @@ from httpx import ASGITransport, AsyncClient  # noqa: E402
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker  # noqa: E402
 from sqlalchemy.pool import StaticPool  # noqa: E402
 
-from app.core.db import create_engine, get_async_session  # noqa: E402
+from app.core.db import create_engine, get_async_session, get_session_maker  # noqa: E402
 from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
 
@@ -34,6 +35,27 @@ async def client(session_maker: async_sessionmaker[AsyncSession]) -> AsyncIterat
             yield session
 
     app.dependency_overrides[get_async_session] = override_session
+    app.dependency_overrides[get_session_maker] = lambda: session_maker
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
+
+
+TEST_PASSWORD = "correct-horse-1"  # noqa: S105
+
+
+async def sign_up(
+    client: AsyncClient, email: str = "anna@example.com", password: str = TEST_PASSWORD
+) -> None:
+    """Register + log in; afterwards `client` carries the session cookie."""
+    res = await client.post("/api/auth/register", json={"email": email, "password": password, "name": "Anna"})
+    assert res.status_code == 201, res.text
+    res = await client.post("/api/auth/login", data={"username": email, "password": password})
+    assert res.status_code == 204, res.text
+
+
+@pytest.fixture
+async def user_client(client: AsyncClient) -> AsyncClient:
+    """`client`, already signed in as anna@example.com."""
+    await sign_up(client)
+    return client
