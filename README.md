@@ -1,0 +1,55 @@
+# Hovnani Assistant
+
+The chat assistant: a web chat that answers **only from curated sources** (books, articles, later Hovnani content),
+cites the source and page, says when something isn't covered, and shows a notice when a question needs a doctor
+or specialist. Product apps (e.g. Hovnani Parenting) may build on it later.
+
+```
+assistant/
+├── frontend/     React 19 + TypeScript + Vite + Material UI (Hovnani theme), react-i18next (hy default / en)
+├── backend/      FastAPI (next step) — implements docs/api-contract.md
+└── docs/
+    └── api-contract.md
+```
+
+## Run the frontend (no backend needed)
+
+```bash
+cd frontend
+npm install
+copy .env.example .env.local     # Windows (macOS/Linux: cp)
+npm run dev                       # http://localhost:5173
+```
+
+With `VITE_USE_MOCK_API=true` (the default) the app uses a **built-in mock API** in the browser:
+register → the verification code is shown on screen → chat with canned answers and source chips.
+Mock data is in `localStorage` (clear site data to reset).
+`npm run build` uses the **real API** unless `VITE_USE_MOCK_API=true` is set explicitly, and then the mock code is not in the bundle.
+
+Try in the chat:
+- a normal question → answer with book + page chips
+- a question with "ջերմություն" / "fever" / "դեղ" → medical notice (red)
+- a question with "աղոթք" / "prayer" → faith source chip (links to hovnani.am)
+- a very short message (< 6 chars) → "not covered in my sources"
+
+## Switching to the real backend
+Set `VITE_USE_MOCK_API=false`. Vite proxies `/api` → `http://localhost:8000` (FastAPI).
+No UI changes: both implementations satisfy `frontend/src/api/client.ts`.
+
+## Security (frontend side)
+- Access token **only in memory**; refresh token is an **httpOnly cookie** set by the backend (never readable by JS).
+- Requests go through **axios** (`src/api/http.ts`); **axios-auth-refresh** handles 401 → one shared refresh → retry. If refresh fails → session-expired notice on the login page.
+- Every request sends `X-Requested-With` (CSRF guard); same-origin `/api` so cookies stay first-party.
+- reCAPTCHA v3 on register / login / resend-code / forgot-password; verified by the backend.
+- Google sign-in = Google Identity Services ID token → `POST /api/auth/google` → backend verifies and issues our own session.
+- Generic auth errors (no "this email doesn't exist"); React Query cache cleared on logout.
+- No WebSockets: answers will stream over SSE later.
+
+## Keys you'll need (later)
+| Key | Where |
+|---|---|
+| Google OAuth Web client ID | `frontend/.env.local` → `VITE_GOOGLE_CLIENT_ID` and backend `.env` |
+| reCAPTCHA v3 site key | `frontend/.env.local` → `VITE_RECAPTCHA_SITE_KEY` |
+| reCAPTCHA v3 secret key | **backend `.env` only** |
+
+Google Cloud Console → Authorized JavaScript origins: `http://localhost:5173` and the production domain.

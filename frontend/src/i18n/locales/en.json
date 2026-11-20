@@ -1,0 +1,137 @@
+{
+  "app": {
+    "name": "Hovnani",
+    "tagline": "Assistant"
+  },
+  "common": {
+    "email": "Email",
+    "password": "Password",
+    "confirmPassword": "Confirm password",
+    "name": "Name",
+    "cancel": "Cancel",
+    "back": "Back",
+    "or": "or",
+    "close": "Close",
+    "retry": "Try again",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "devModeBanner": "Demo mode: data is stored only in this browser"
+  },
+  "header": {
+    "language": "Language",
+    "theme": "Appearance",
+    "themeLight": "Light",
+    "themeDark": "Dark",
+    "themeSystem": "System",
+    "account": "Account",
+    "openMenu": "Open menu"
+  },
+  "auth": {
+    "login": {
+      "title": "Sign in",
+      "subtitle": "Welcome back. Sign in to continue your conversation.",
+      "submit": "Sign in",
+      "noAccount": "Don't have an account?",
+      "register": "Sign up",
+      "forgot": "Forgot password?"
+    },
+    "register": {
+      "title": "Create account",
+      "subtitle": "Create an account and get answers from trusted sources.",
+      "submit": "Create account",
+      "haveAccount": "Already have an account?",
+      "login": "Sign in",
+      "passwordHint": "At least 8 characters"
+    },
+    "verify": {
+      "title": "Verify your email",
+      "subtitle": "We sent a 6-digit code to {{email}}.",
+      "code": "Verification code",
+      "submit": "Verify",
+      "resend": "Send a new code",
+      "resendIn": "New code in {{seconds}}s",
+      "resent": "A new code has been sent",
+      "devCode": "Demo mode: the code is {{code}}"
+    },
+    "forgot": {
+      "title": "Reset password",
+      "subtitle": "Enter your email and we'll send you a reset code.",
+      "submit": "Send code",
+      "sent": "If an account exists for this email, we've sent a reset code."
+    },
+    "reset": {
+      "title": "New password",
+      "subtitle": "Enter the code from the email and your new password.",
+      "newPassword": "New password",
+      "submit": "Save password",
+      "success": "Password changed. You can sign in now."
+    },
+    "google": {
+      "continue": "Continue with Google",
+      "mock": "Continue with Google (demo)"
+    },
+    "logout": "Sign out",
+    "logoutAll": "Sign out of all devices",
+    "recaptchaNotice": "This site is protected by reCAPTCHA. Google's Privacy Policy and Terms of Service apply.",
+    "errors": {
+      "invalidCredentials": "Email or password is incorrect.",
+      "emailNotVerified": "Your email isn't verified yet.",
+      "invalidCode": "The code is incorrect or has expired.",
+      "rateLimited": "Too many attempts. Please try again in a moment.",
+      "captcha": "Security check failed. Refresh the page and try again.",
+      "google": "Google sign-in failed.",
+      "sessionExpired": "Your session has expired. Please sign in again."
+    }
+  },
+  "validation": {
+    "required": "Required",
+    "email": "Enter a valid email",
+    "passwordMin": "Password must be at least 8 characters",
+    "passwordMax": "Password is too long",
+    "passwordsMatch": "Passwords don't match",
+    "nameMin": "Name must be at least 2 characters",
+    "code": "The code must be 6 digits"
+  },
+  "errors": {
+    "generic": "Something went wrong. Please try again.",
+    "network": "Can't reach the server. Check your connection."
+  },
+  "chat": {
+    "newChat": "New chat",
+    "conversations": "Conversations",
+    "noConversations": "No conversations yet",
+    "untitled": "New chat",
+    "today": "Today",
+    "yesterday": "Yesterday",
+    "earlier": "Earlier",
+    "delete": "Delete",
+    "deleteConfirmTitle": "Delete conversation?",
+    "deleteConfirmBody": "This can't be undone.",
+    "placeholder": "Type your question…",
+    "send": "Send",
+    "stop": "Stop",
+    "thinking": "Searching the sources…",
+    "disclaimer": "Answers are based only on selected sources and don't replace advice from a doctor or specialist.",
+    "emptyTitle": "How can I help?",
+    "emptySubtitle": "Ask about raising children, family relationships or faith. Answers are based on trusted sources.",
+    "suggestions": {
+      "s1": "How do I handle a 2-year-old's tantrums?",
+      "s2": "How can I teach my child to fall asleep on their own?",
+      "s3": "How much screen time is OK for a 5-year-old?",
+      "s4": "How do I talk to my child about a new sibling?"
+    },
+    "sources": "Sources",
+    "page": "p. {{page}}",
+    "copy": "Copy",
+    "copied": "Copied",
+    "referralTitle": "We recommend talking to a specialist",
+    "referralBody": "This question may need personal advice from a doctor or specialist. In an emergency, call 911.",
+    "refusal": "I couldn't find information on this topic in my sources.",
+    "errorSend": "The message wasn't sent.",
+    "errorLoad": "Couldn't load the conversation."
+  },
+  "notFound": {
+    "title": "Page not found",
+    "home": "Home"
+  }
+}
