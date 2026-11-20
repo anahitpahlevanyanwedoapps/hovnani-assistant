@@ -1,12 +1,21 @@
-# Backend (next step)
+# Backend — FastAPI + SQLite
 
-FastAPI (Python 3.12) + SQLAlchemy 2 + Alembic + PostgreSQL/pgvector.
+Python 3.12, managed with [uv](https://docs.astral.sh/uv/).
 
-Implement `../docs/api-contract.md`:
-1. Models: `users`, `auth_identities`, `refresh_tokens`, `email_codes`, `conversations`, `messages`
-   (later: `collections`, `sources`, `chunks` for the knowledge base)
-2. `/auth/*` endpoints + `get_current_user` / `require_role` dependencies
-3. `/conversations`, `/chat/messages` with a stubbed answer until the AI flow (retrieval + model) is confirmed
-4. pytest: register → verify → login → refresh rotation → reuse detection → logout
+```bash
+cd backend
+uv sync                                   # creates .venv (downloads Python 3.12 if needed)
+copy .env.example .env                    # Windows (macOS/Linux: cp) — then set SECRET_KEY
+uv run alembic upgrade head               # creates ./data/assistant.db
+uv run uvicorn app.main:app --reload      # http://localhost:8000/api/health
+```
 
-Packages: `fastapi uvicorn[standard] sqlalchemy alembic psycopg[binary] pydantic-settings pwdlib[argon2] pyjwt google-auth httpx slowapi pytest`
+| Command | What |
+|---|---|
+| `uv run pytest` | tests (in-memory SQLite) |
+| `uv run ruff check . && uv run ruff format --check .` | lint + format check |
+| `uv run alembic revision --autogenerate -m "..."` | new migration after changing `app/models.py` |
+
+Layout: `app/main.py` (FastAPI app, routers under `/api`), `app/settings.py` (env config),
+`app/db.py` (async engine, `PRAGMA foreign_keys=ON`), `app/models.py` (SQLAlchemy models),
+`alembic/` (async migrations, `render_as_batch=True` for SQLite).
