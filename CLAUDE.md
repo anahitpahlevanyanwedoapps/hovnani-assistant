@@ -1,0 +1,86 @@
+# Hovnani Assistant
+
+A chat assistant web app that answers only from curated sources. Monorepo:
+
+- `frontend/`: React 19 + TS + Vite 8 + Material UI 9, react-i18next (**hy default**, en), axios,
+  TanStack Query, react-hook-form + zod, react-router 8.
+- `backend/`: FastAPI on Python 3.12 (managed by **uv**), SQLAlchemy 2 async + aiosqlite, Alembic,
+  FastAPI Users for auth. SQLite file at `backend/data/assistant.db` (in Docker: `./data`).
+- `docs/api-contract.md`: the HTTP contract between the two. Keep it in sync with any API change.
+
+## Commands
+
+Backend (run in `backend/`):
+- `uv sync`: install everything. uv downloads Python 3.12 itself, because the system Python is 3.8, so don't use it.
+- `uv run pytest`: tests (in-memory SQLite, see `tests/conftest.py`)
+- `uv run ruff check . && uv run ruff format --check .`: lint and format check
+- `uv run alembic upgrade head` / `uv run alembic revision --autogenerate -m "..."`
+- `uv run uvicorn app.main:app --reload`: http://localhost:8000/api/health
+
+Frontend (run in `frontend/`):
+- `npm run dev`: http://localhost:5173. It proxies `/api` to `DEV_API_PROXY_TARGET` (default `http://127.0.0.1:8000`).
+  On this dev machine port 8000 is taken by a Wacom service, so `frontend/.env.local` points it at `:8001` and the
+  backend runs with `--port 8001`.
+- `npm run lint`, `npm run typecheck`, `npm run build`. There is no frontend test runner yet.
+- Auth always calls the real backend. `VITE_USE_MOCK_CHAT` (default **on** in dev and build, until the chat backend
+  exists; set it to `false` to turn it off) swaps chat for the in-browser mock in `src/api/mock/mockChatApi.ts`, loaded via
+  dynamic import so it's dropped when off.
+
+Before saying a change is done, run the relevant lint, typecheck and tests, and report the results honestly.
+
+## Backend conventions
+- Layout: `app/main.py` (wiring only), `app/core/` (settings, db), `app/models/` (one file per area, all
+  re-exported from `app/models/__init__.py`), and one package per feature (`app/auth/`: `schemas`, `manager`, `backend`,
+  `router`). New features follow the same shape (e.g. `app/chat/`, `app/ai/graph.py`). Small endpoints like
+  `app/health.py` are single modules.
+- All routers are mounted under the `/api` prefix in `app/main.py`.
+- Config only via `app/core/settings.py` (pydantic-settings, reads `backend/.env`). `SECRET_KEY` is required
+  (at least 32 chars). Never hard-code secrets, and never commit `.env` or `data/`. Document new settings in `backend/.env.example`.
+- DB access through the `get_async_session` dependency (`app/core/db.py`). App connections set `PRAGMA foreign_keys=ON`.
+- Models subclass `Base` (`app/models/base.py`), and new model modules must be imported in `app/models/__init__.py`, or
+  Alembic won't see them. Every schema change gets an Alembic migration (`render_as_batch=True`
+  for SQLite). Migrations intentionally run **without** foreign keys on, because batch table rebuilds could cascade-delete.
+- Use the FastAPI Users library for auth (hashing, register/login/logout/current user). Don't hand-roll it.
+  Session = `CookieTransport` (cookie `session`, httponly, SameSite=strict) + `DatabaseStrategy`.
+  Users must never be able to set `is_superuser` / `is_verified` / `is_active`.
+- Tests use `httpx.AsyncClient` + `ASGITransport` with the `client` / `session_maker` fixtures.
+- Ruff: line length 110; rules are set in `pyproject.toml`.
+
+## Frontend conventions
+- Import via the `@/` alias (maps to `src/`). Prettier: single quotes, width 120, trailing commas.
+- All API calls go through `src/api` (the `Api` interface in `client.ts`, implemented by `realApi.ts` and the mock).
+  Components never call axios directly.
+- Every user-visible string goes in **both** `src/i18n/locales/hy.json` and `en.json`. Armenian is the default.
+- Keep the existing MUI theme (`src/theme/theme.ts`) and look. Don't restyle unless asked.
+- Zod schemas in `src/auth/schemas.ts` use i18n keys as messages. API errors map to text in `src/auth/errorMessage.ts`.
+- Clear the TanStack Query cache on logout so one user's data never leaks to the next.
+
+## Current direction (Nov 2026)
+Moving to the **simplest email + password auth**: register, login, logout and `GET /api/users/me`, using a cookie
+session stored in SQLite, deployed as two Docker containers (nginx frontend on :8080 proxying `/api/` to the backend).
+Out of scope for now: email verification, forgot/reset password, Google sign-in, reCAPTCHA, rate limits, refresh tokens.
+Code and docs still describe those older features (JWT + refresh rotation, captcha, Google). They are being
+removed, so don't build on them. The chat API stays **mocked** on the frontend until the chat-backend task.
+
+## Rules for the upcoming chat-backend task (streaming answers, LangGraph + AWS Bedrock)
+Not part of the auth task. Apply them when the chat backend is built:
+- The request body also carries `language` (`'hy'|'en'`, from frontend i18n), which goes to `ChatState.language`.
+- History for the graph = the last 10 saved messages **before** the new user message (don't send the question twice).
+- Token filter: forward only chunks where `metadata["langgraph_node"] == "answer"`.
+- SQLite + streaming: never hold one DB session for the whole stream. Use a short session to save the user message,
+  close it, stream the graph, then use a new short session to save the answer.
+- Client disconnect mid-stream: cancel the graph run, don't save a half answer, and log it. Cap one answer at 60 s and
+  send an error event if it runs over.
+- SSE headers: `Cache-Control: no-cache`, `X-Accel-Buffering: no` (so nginx never buffers). Send an SSE ping every 15 s.
+- `BEDROCK_MODEL_ID` comes from settings as-is (it may be a cross-region inference profile like `eu.…`/`us.…`), so never
+  hard-code it. If Bedrock returns AccessDenied, send an error event with code `llm_unavailable` and log a clear message.
+- The compiled graph must not need the DB or the HTTP request, so `langgraph dev` can load `backend/app/ai/graph.py`.
+- Frontend: disable the input while streaming. On an error event, show the existing retry alert and put the user's
+  text back in the input.
+
+## Working style
+- For multi-step tasks, work one step at a time: after each step run the checks, list what to verify manually, and
+  wait for confirmation before continuing.
+- Windows dev machine: shell commands may run in PowerShell 5.1 or Git Bash, so use the right syntax for each.
+- If Vite reports an unresolved `@/...` import while `npm run typecheck` passes, restart the dev server and delete
+  `node_modules/.vite`. It's a stale cache, not a code problem.
