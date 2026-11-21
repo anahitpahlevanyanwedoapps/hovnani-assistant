@@ -22,7 +22,7 @@ async def test_normal_question_is_answered() -> None:
     visited, final = await run_nodes({"question": "Ինչպե՞ս օգնել երեխային քնել", "language": "hy"})
     assert final["status"] == "answered"
     assert final["answer"].strip()
-    assert final["collection"] == "general"
+    assert final["collection"] == "parenting"  # fake router: "քնել" is a parenting keyword
     assert final["citations"] == []
     assert visited == ["guardrails", "route", "retrieve", "answer", "output_check"]
 
