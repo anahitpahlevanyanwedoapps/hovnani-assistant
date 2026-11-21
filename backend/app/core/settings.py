@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     # Used by every AWS call (model, guardrail, emergency check). Credentials: default AWS chain only.
     aws_region: str = ""
 
-    # --- Guardrails (app/ai/bedrock_guardrail.py, app/ai/emergency.py) ---
+    # --- Guardrails (app/ai/nodes/guardrails.py, app/ai/nodes/emergency.py) ---
     # "none" = no guardrail call (dev without AWS); "bedrock" = Amazon Bedrock ApplyGuardrail
     guardrail_provider: Literal["none", "bedrock"] = "none"
     bedrock_guardrail_id: str = ""
@@ -40,6 +40,25 @@ class Settings(BaseSettings):
     emergency_model_id: str = ""
     # per call, for both the guardrail and the emergency check
     guardrail_timeout_seconds: float = Field(default=5, gt=0)
+
+    # --- Router (app/ai/router.py) ---
+    # "fake" = keyword matching; "llm" = small Bedrock model with structured output
+    router_provider: Literal["fake", "llm"] = "fake"
+    # optional; falls back to BEDROCK_MODEL_ID
+    router_model_id: str = ""
+    # below this the question counts as "no fitting collection" (not_covered)
+    router_min_confidence: float = Field(default=0.4, ge=0, le=1)
+
+    # --- Knowledge Base (app/knowledge/kb.py) — read-only ---
+    # "fake" = canned passages; "bedrock" = Amazon Bedrock Knowledge Base (Retrieve API)
+    knowledge_provider: Literal["fake", "bedrock"] = "fake"
+    bedrock_kb_id: str = ""
+    retrieve_top_k: int = Field(default=5, ge=1, le=100)
+    # results scoring below this are dropped (0..1)
+    retrieve_min_score: float = Field(default=0.3, ge=0, le=1)
+    # true = answer generally (and say so) when no passages are found; false = not_covered.
+    # true for development, false in production.
+    allow_general_answers: bool = True
 
     @model_validator(mode="after")
     def _check_aws_settings(self) -> "Settings":
@@ -59,6 +78,16 @@ class Settings(BaseSettings):
                 raise ValueError("EMERGENCY_PROVIDER=llm needs EMERGENCY_MODEL_ID or BEDROCK_MODEL_ID")
             if not self.aws_region:
                 raise ValueError("EMERGENCY_PROVIDER=llm needs AWS_REGION")
+        if self.router_provider == "llm":
+            if not (self.router_model_id or self.bedrock_model_id):
+                raise ValueError("ROUTER_PROVIDER=llm needs ROUTER_MODEL_ID or BEDROCK_MODEL_ID")
+            if not self.aws_region:
+                raise ValueError("ROUTER_PROVIDER=llm needs AWS_REGION")
+        if self.knowledge_provider == "bedrock":
+            if not self.bedrock_kb_id:
+                raise ValueError("KNOWLEDGE_PROVIDER=bedrock needs BEDROCK_KB_ID")
+            if not self.aws_region:
+                raise ValueError("KNOWLEDGE_PROVIDER=bedrock needs AWS_REGION")
         return self
 
 

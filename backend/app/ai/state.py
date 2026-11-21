@@ -11,11 +11,14 @@ class ChatState(TypedDict, total=False):
     # earlier turns, oldest first: [{"role": "user" | "assistant", "content": "..."}]
     history: list[dict]
     language: Language
-    # knowledge collection picked by `route`, e.g. "parenting", "school", "faith"
+    # set by `route`: {"collection": str | None, "confidence": float, "topic": str, "medical": bool}
+    route: dict | None
+    # knowledge collection picked by `route` (a slug from collections.yaml), None = no fitting collection
     collection: str | None
-    # retrieved source chunks, e.g. {"text", "source_title", "author", "page", "url"}
+    # retrieved source chunks, numbered [1], [2]… in this order (see Passage)
     passages: list[dict]
     answer: str
+    # passages the answer actually cited, in the frontend Citation shape (see Citation)
     citations: list[dict]
     status: Status | None
     # suggestion of human help, e.g. {"kind": "medical", "urgent": True}
@@ -23,6 +26,37 @@ class ChatState(TypedDict, total=False):
     # set by the guardrails node; never contains the user's text:
     # {"decision": "allow" | "block" | "emergency", "reason": GuardReason, "filters": ["PROMPT_ATTACK", ...]}
     guard: dict | None
+
+
+class RouteInfo(TypedDict):
+    collection: str | None
+    confidence: float
+    topic: str  # short English label, e.g. "toddler sleep"
+    medical: bool  # health/medicine related (not an emergency)
+
+
+class Passage(TypedDict):
+    """One retrieved chunk."""
+
+    id: str
+    text: str
+    source_title: str
+    author: str | None
+    page: int | None
+    collection: str
+    url: str | None
+    score: float  # relevance 0..1
+
+
+class Citation(TypedDict):
+    """Same shape as `Citation` in frontend/src/api/types.ts (camelCase on purpose)."""
+
+    id: str
+    sourceTitle: str
+    author: str | None
+    page: int | None
+    collection: str
+    url: str | None
 
 
 GuardDecision = Literal["allow", "block", "emergency"]

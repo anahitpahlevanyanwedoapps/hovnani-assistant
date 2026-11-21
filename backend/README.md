@@ -41,11 +41,9 @@ app/
 │   └── router.py      # /auth/register, /auth/login, /auth/logout, /users/me
 └── ai/                # LangGraph pipeline (standalone: no DB, no HTTP request)
     ├── state.py       # ChatState (+ guard)
-    ├── nodes/         # one module per node: guardrails, emergency, refuse, route, retrieve, answer, output_check
+    ├── nodes/         # one module per node: guardrails (+ Bedrock guardrail wrapper), emergency (+ is_emergency check), refuse, route, retrieve, answer, output_check
     ├── graph.py       # build_graph(), module-level `graph`
     ├── llm.py         # get_llm(): fake or Bedrock
-    ├── bedrock_guardrail.py  # apply_guardrail(): Amazon Bedrock ApplyGuardrail wrapper
-    ├── emergency.py   # is_emergency(): our own emergency check (keywords or small LLM)
     ├── run.py         # terminal runner
     └── prompts/       # system_hy.md, emergency_check.md, emergency_hy.md, emergency_en.md
 alembic/               # async migrations (render_as_batch=True for SQLite)
@@ -122,7 +120,7 @@ emergency must never be blocked.
 | Checked by | What |
 |---|---|
 | **Bedrock guardrail** (configured in AWS) | content filters incl. **prompt attacks**, denied topics *Medication dosing* and *Medical diagnosis* (on answers), email / phone **masking** (on answers) |
-| **Our code** | empty / too long input, **emergencies** (`app/ai/emergency.py`), what to say back (refusal texts, emergency text, fallback), fail-open on errors |
+| **Our code** | empty / too long input, **emergencies** (`app/ai/nodes/emergency.py`), what to say back (refusal texts, emergency text, fallback), fail-open on errors |
 
 The final state has a `guard` entry: `{"decision": "allow"|"block"|"emergency", "reason": ..., "filters": [...]}`.
 `reason` is one of `none`, `invalid_input`, `prompt_injection`, `harmful`, `denied_topic`, `emergency` or `guardrail_error`.

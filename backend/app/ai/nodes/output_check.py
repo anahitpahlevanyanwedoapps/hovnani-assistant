@@ -1,6 +1,6 @@
 import logging
 
-from app.ai.bedrock_guardrail import apply_guardrail
+from app.ai.nodes.guardrails import apply_guardrail
 from app.ai.state import ChatState
 
 log = logging.getLogger(__name__)

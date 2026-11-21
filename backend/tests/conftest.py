@@ -8,6 +8,8 @@ os.environ["COOKIE_SECURE"] = "false"
 os.environ["LLM_PROVIDER"] = "fake"
 os.environ["GUARDRAIL_PROVIDER"] = "none"
 os.environ["EMERGENCY_PROVIDER"] = "fake"
+os.environ["ROUTER_PROVIDER"] = "fake"
+os.environ["KNOWLEDGE_PROVIDER"] = "fake"
 
 from collections.abc import AsyncIterator  # noqa: E402
 
