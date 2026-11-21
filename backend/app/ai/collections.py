@@ -51,6 +51,15 @@ def enabled_collections() -> tuple[Collection, ...]:
     return tuple(c for c in load_collections() if c.enabled)
 
 
+def topics_text(language: str) -> str:
+    """Enabled collection names as one phrase: "ծնողություն և դպրոց" / "parenting and school"."""
+    names = [c.name(language).lower() for c in enabled_collections()]
+    joiner = " and " if language == "en" else " և "
+    if len(names) <= 1:
+        return "".join(names)
+    return ", ".join(names[:-1]) + joiner + names[-1]
+
+
 def get_collection(slug: str | None) -> Collection | None:
     """The enabled collection with this slug, or None."""
     return next((c for c in enabled_collections() if c.slug == slug), None)

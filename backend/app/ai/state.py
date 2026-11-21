@@ -11,7 +11,7 @@ class ChatState(TypedDict, total=False):
     # earlier turns, oldest first: [{"role": "user" | "assistant", "content": "..."}]
     history: list[dict]
     language: Language
-    # set by `route`: {"collection": str | None, "confidence": float, "topic": str, "medical": bool}
+    # set by `route`: {"intent", "collection", "confidence", "topic", "medical"} (see RouteInfo)
     route: dict | None
     # knowledge collection picked by `route` (a slug from collections.yaml), None = no fitting collection
     collection: str | None
@@ -29,6 +29,7 @@ class ChatState(TypedDict, total=False):
 
 
 class RouteInfo(TypedDict):
+    intent: Literal["question", "small_talk", "about", "unclear", "off_topic"]
     collection: str | None
     confidence: float
     topic: str  # short English label, e.g. "toddler sleep"

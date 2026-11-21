@@ -28,7 +28,11 @@ def get_llm() -> BaseChatModel:
 
         # Credentials: the default AWS chain (AWS_PROFILE locally, the instance IAM role on EC2).
         # The model id is used as-is, so cross-region inference profiles ("eu.…", "us.…") work.
-        return ChatBedrockConverse(model=settings.bedrock_model_id, region_name=settings.aws_region)
+        # temperature 0.3: calmer, more consistent wording (at the default 1.0 the model sometimes mixed
+        # Russian / Korean words into Armenian replies)
+        return ChatBedrockConverse(
+            model=settings.bedrock_model_id, region_name=settings.aws_region, temperature=0.3
+        )
 
     # cycle(): the cached model can answer any number of times. It streams word by word.
     return GenericFakeChatModel(messages=cycle([AIMessage(content=FAKE_ANSWER)]))

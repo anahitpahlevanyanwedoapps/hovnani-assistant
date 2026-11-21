@@ -60,11 +60,16 @@ langgraph.json         # LangGraph Studio config
 ```
 START → guardrails ─┬─ block     → refuse → END
                     ├─ emergency → emergency → END
-                    └─ allow     → route ─┬─ no collection → not_covered → END
-                                          └─ collection    → retrieve ─┬─ no passages* → not_covered → END
-                                                                       └─ passages     → answer → output_check → END
+                    └─ allow     → route ─┬─ small_talk / about           → converse  → output_check → END
+                                          ├─ unclear                      → clarify   → output_check → END
+                                          ├─ off_topic / no collection    → off_topic → END
+                                          └─ question + collection        → retrieve ─┬─ no passages* → not_covered → END
+                                                                                      └─ passages     → answer → output_check → END
 ```
 \* With `ALLOW_GENERAL_ANSWERS=true` (**development only**), "no passages" goes to `answer` in general mode.
+
+Only a real **question** with a confident collection reaches the Knowledge Base, and it is answered **only** from its
+passages. Greetings, "what can you do?", vague messages and unrelated questions never search it.
 
 `POST /api/chat/messages` runs this graph (see `app/chat/router.py`). It also runs from the terminal and in LangGraph Studio.
 
@@ -73,11 +78,14 @@ START → guardrails ─┬─ block     → refuse → END
 | `guardrails` | invalid input → our emergency check → Bedrock guardrail on the question; see [Guardrails](#guardrails) |
 | `emergency` | fixed "get help now" text in `hy` / `en`, urgent medical referral, no model call (phone numbers: TODO in the prompt files) |
 | `refuse` | polite refusal in `hy` / `en` by reason, `status = "blocked"` |
-| `route` | picks the collection (`parenting` / `school` / none) with a small model or keywords; a medical topic gets a non-urgent medical referral |
+| `route` | **intent** (`question` / `small_talk` / `about` / `unclear` / `off_topic`) and, for a question, the **collection** (`parenting` / `school`); a medical question gets a non-urgent medical referral |
+| `converse` | greetings, thanks, goodbyes, "what can you do?": max ~3 friendly sentences, no advice, mentions the topics (and for "about": curated sources with citations, not a replacement for a doctor). Fixed text with the fake LLM or on a model error |
+| `clarify` | a too-vague message ("Երեխաս…"): one short clarifying question (what about? the child's age?). Fixed text with the fake LLM or on a model error |
+| `off_topic` | fixed `hy` / `en` text: "I can help with questions about parenting and school…" (no model call) |
 | `retrieve` | searches the Bedrock Knowledge Base **filtered by that collection**, keeps passages with score ≥ `RETRIEVE_MIN_SCORE` |
-| `not_covered` | "I couldn't find this in my sources" (+ the collection's specialist), `status = "refused"` |
+| `not_covered` | a real question with no matching passages: "I couldn't find this in my sources" (+ the collection's specialist), `status = "refused"` |
 | `answer` | answers **only from the numbered passages** with `[n]` markers; the markers used become `citations` |
-| `output_check` | Bedrock guardrail on the answer (block → fallback, mask → masked), then our language and sources checks (logged) |
+| `output_check` | on every LLM-written reply (answer, converse, clarify): Bedrock guardrail (block → fallback, mask → masked), then our language and sources checks (logged) |
 
 **Run it from the terminal.** It streams the answer, then prints status, guard, route, passages (title / page / score)
 and citations:
@@ -85,7 +93,10 @@ and citations:
 ```bash
 uv run python -m app.ai.run "Ինչպե՞ս սովորեցնել երեխային ինքնուրույն քնել"   # parenting → answer with [1] citations
 uv run python -m app.ai.run "Երեխաս չի ուզում դպրոց գնալ"                    # school → not_covered while school has no content
-uv run python -m app.ai.run "Ո՞րն է Ֆրանսիայի մայրաքաղաքը"                  # no collection → not_covered
+uv run python -m app.ai.run "Ո՞րն է Ֆրանսիայի մայրաքաղաքը"                  # off_topic
+uv run python -m app.ai.run "Բարև"                                          # small_talk → converse
+uv run python -m app.ai.run "Ի՞նչ կարող ես անել"                            # about → converse
+uv run python -m app.ai.run "Երեխաս..."                                     # unclear → clarify
 ```
 
 **Open it in LangGraph Studio:**

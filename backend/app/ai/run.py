@@ -12,7 +12,7 @@ import asyncio
 import json
 import sys
 
-from app.ai.graph import graph
+from app.ai.graph import STREAMING_NODES, graph
 
 
 def summary(final: dict) -> dict:
@@ -44,7 +44,7 @@ async def main(question: str, language: str) -> None:
     ):
         if mode == "messages":
             message, metadata = chunk
-            if metadata.get("langgraph_node") == "answer" and message.text:
+            if metadata.get("langgraph_node") in STREAMING_NODES and message.text:
                 print(message.text, end="", flush=True)
                 streamed = True
         else:

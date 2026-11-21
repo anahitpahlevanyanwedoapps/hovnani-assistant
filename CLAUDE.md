@@ -74,7 +74,7 @@ provider. Answers are returned as one JSON response for now; SSE streaming is th
 Not part of the auth task. Apply them when the chat backend is built:
 - The request body also carries `language` (`'hy'|'en'`, from frontend i18n), which goes to `ChatState.language`.
 - History for the graph = the last 10 saved messages **before** the new user message (don't send the question twice).
-- Token filter: forward only chunks where `metadata["langgraph_node"] == "answer"`.
+- Token filter: forward only chunks whose `metadata["langgraph_node"]` is in `app.ai.graph.STREAMING_NODES` (answer, converse, clarify).
 - SQLite + streaming: never hold one DB session for the whole stream. Use a short session to save the user message,
   close it, stream the graph, then use a new short session to save the answer.
 - Client disconnect mid-stream: cancel the graph run, don't save a half answer, and log it. Cap one answer at 60 s and

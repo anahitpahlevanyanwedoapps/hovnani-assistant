@@ -97,4 +97,7 @@ def test_graph_has_expected_nodes() -> None:
         "refuse",
         "emergency",
         "not_covered",
+        "converse",
+        "clarify",
+        "off_topic",
     }

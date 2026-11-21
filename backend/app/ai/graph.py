@@ -2,17 +2,20 @@
 
     START -> guardrails --block------> refuse -> END
                         --emergency--> emergency -> END
-                        --allow------> route --no collection--> not_covered -> END
-                                             --collection---> retrieve --no passages*--> not_covered -> END
-                                                                       --passages----> answer -> output_check
-                                                                                                 -> END
+                        --allow------> route --small_talk / about----------> converse -> output_check -> END
+                                             --unclear----------------------> clarify  -> output_check -> END
+                                             --off_topic / no collection----> off_topic -> END
+                                             --question + collection--------> retrieve
+                retrieve --no passages*--> not_covered -> END
+                         --passages------> answer -> output_check -> END
 
     * with ALLOW_GENERAL_ANSWERS=true (development only) "no passages" goes to answer (general mode) instead.
 
 guardrails: input checks, our emergency detection (before the guardrail, so an emergency is never blocked),
-Bedrock guardrail on the question. route: picks the collection. retrieve: Bedrock Knowledge Base, filtered
-by that collection (read-only). answer: only from the numbered passages, with [n] citations.
-output_check: Bedrock guardrail on the answer + our language / sources checks.
+Bedrock guardrail on the question. route: intent + collection. Only a real question with a confident
+collection reaches retrieve (Bedrock Knowledge Base, filtered by that collection, read-only). answer: only
+from the numbered passages, with [n] citations. converse / clarify: short LLM replies without the Knowledge
+Base. output_check: Bedrock guardrail on every LLM-written reply + our language / sources checks.
 
 No database or HTTP request is needed, so LangGraph Studio can load `graph` straight from this file.
 """
@@ -21,15 +24,21 @@ from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
 from app.ai.nodes.answer import answer
+from app.ai.nodes.clarify import clarify
+from app.ai.nodes.converse import converse
 from app.ai.nodes.emergency import emergency
 from app.ai.nodes.guardrails import guardrails
 from app.ai.nodes.not_covered import not_covered
+from app.ai.nodes.off_topic import off_topic
 from app.ai.nodes.output_check import output_check
 from app.ai.nodes.refuse import refuse
 from app.ai.nodes.retrieve import retrieve
 from app.ai.nodes.route import route
 from app.ai.state import ChatState
 from app.core.settings import get_settings
+
+# nodes whose LLM output is streamed to the user
+STREAMING_NODES = frozenset({"answer", "converse", "clarify"})
 
 
 def _after_guardrails(state: ChatState) -> str:
@@ -38,7 +47,14 @@ def _after_guardrails(state: ChatState) -> str:
 
 
 def _after_route(state: ChatState) -> str:
-    return "retrieve" if state.get("collection") else "not_covered"
+    intent = (state.get("route") or {}).get("intent", "question")
+    if intent in ("small_talk", "about"):
+        return "converse"
+    if intent == "unclear":
+        return "clarify"
+    if intent == "question" and state.get("collection"):
+        return "retrieve"
+    return "off_topic"  # off_topic, or a question without a confident collection
 
 
 def _after_retrieve(state: ChatState) -> str:
@@ -53,6 +69,9 @@ def build_graph() -> CompiledStateGraph:
     builder.add_node("refuse", refuse)
     builder.add_node("emergency", emergency)
     builder.add_node("route", route)
+    builder.add_node("converse", converse)
+    builder.add_node("clarify", clarify)
+    builder.add_node("off_topic", off_topic)
     builder.add_node("retrieve", retrieve)
     builder.add_node("not_covered", not_covered)
     builder.add_node("answer", answer)
@@ -62,7 +81,10 @@ def build_graph() -> CompiledStateGraph:
     builder.add_conditional_edges("guardrails", _after_guardrails, ["refuse", "emergency", "route"])
     builder.add_edge("refuse", END)
     builder.add_edge("emergency", END)
-    builder.add_conditional_edges("route", _after_route, ["retrieve", "not_covered"])
+    builder.add_conditional_edges("route", _after_route, ["converse", "clarify", "off_topic", "retrieve"])
+    builder.add_edge("converse", "output_check")
+    builder.add_edge("clarify", "output_check")
+    builder.add_edge("off_topic", END)
     builder.add_conditional_edges("retrieve", _after_retrieve, ["answer", "not_covered"])
     builder.add_edge("not_covered", END)
     builder.add_edge("answer", "output_check")
