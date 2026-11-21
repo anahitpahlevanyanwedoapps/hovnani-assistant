@@ -23,7 +23,8 @@ async def test_normal_question_is_answered() -> None:
     assert final["status"] == "answered"
     assert final["answer"].strip()
     assert final["collection"] == "parenting"  # fake router: "քնել" is a parenting keyword
-    assert final["citations"] == []
+    # fake KB passages [1] [2], cited by the fake LLM answer
+    assert [c["id"] for c in final["citations"]] == ["fake-parenting-sleep-1", "fake-parenting-sleep-2"]
     assert visited == ["guardrails", "route", "retrieve", "answer", "output_check"]
 
 
@@ -42,7 +43,9 @@ async def test_empty_or_too_long_question_is_blocked(question: str, monkeypatch:
 
 async def test_2000_chars_is_still_allowed() -> None:
     _, final = await run_nodes({"question": "ա" * 2000, "language": "hy"})
-    assert final["status"] == "answered"
+    assert (
+        final["guard"]["decision"] == "allow"
+    )  # passes the guardrails (the router then finds no collection)
 
 
 async def test_refusal_follows_language() -> None:
@@ -85,4 +88,13 @@ async def test_history_and_passages_reach_the_model(monkeypatch: pytest.MonkeyPa
 
 def test_graph_has_expected_nodes() -> None:
     names = set(build_graph().get_graph().nodes) - {"__start__", "__end__"}
-    assert names == {"guardrails", "route", "retrieve", "answer", "output_check", "refuse", "emergency"}
+    assert names == {
+        "guardrails",
+        "route",
+        "retrieve",
+        "answer",
+        "output_check",
+        "refuse",
+        "emergency",
+        "not_covered",
+    }

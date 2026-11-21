@@ -1,81 +1,77 @@
-# Hovnani Assistant — API contract (v0)
+# Hovnani Assistant: API contract
 
-The frontend already uses exactly these endpoints (see `frontend/src/api/realApi.ts` and `types.ts`).
-The Assistant backend (FastAPI) must implement them so we can switch `VITE_USE_MOCK_API=false` with no UI changes.
+The frontend (`frontend/src/api/realApi.ts`, types in `frontend/src/api/types.ts`) and the backend (FastAPI,
+`backend/app`) implement exactly this.
 
-- Base path: `/api` (same origin; Apache / Vite proxy forwards it to FastAPI)
-- JSON in/out, field names in **camelCase** (use Pydantic `alias_generator=to_camel`, `populate_by_name=True`)
-- Every request carries `X-Requested-With: XMLHttpRequest`. Reject cookie-authenticated requests without it (CSRF).
-- Errors: `{ "code": "<error_code>", "message": "<human text>" }` with a matching HTTP status
+- Base path: `/api`, same origin (the Vite dev proxy / nginx forwards it to the backend).
+- JSON in/out with **camelCase** keys. Login is the only form-encoded request.
+- **Session:** an httpOnly cookie `session` (SameSite=Strict, `Secure` in production, 7 days). The session row is
+  stored in SQLite, so logout really ends it. The browser sends the cookie by itself (`withCredentials`).
+- Every request also sends `X-Requested-With: XMLHttpRequest`.
+- Protected endpoints answer **401** without a valid session. The frontend then clears the user and shows /login.
 
-## Tokens
+## Auth (FastAPI Users)
 
-| | Access token | Refresh token |
-|---|---|---|
-| Format | JWT (HS256 or RS256): `sub`, `role`, `exp`, `iat`, `jti` | 32+ random bytes, opaque |
-| Lifetime | 15 min | 30 days |
-| Where | JSON body → kept **in memory** by the SPA → `Authorization: Bearer` | **httpOnly; Secure; SameSite=Strict; Path=/api/auth** cookie `refresh_token` |
-| Server storage | none | **SHA-256 hash** in `refresh_tokens` with `family_id`, `expires_at`, `revoked_at` |
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| POST | `/auth/register` | JSON `{email, password, name}` | `201 User` (not signed in yet) | 400 `REGISTER_USER_ALREADY_EXISTS`, 400 `{code: REGISTER_INVALID_PASSWORD}` (password < 8 chars), 422 invalid fields |
+| POST | `/auth/login` | **form**: `username=<email>&password=…` | `204` + `Set-Cookie: session=…` | 400 `LOGIN_BAD_CREDENTIALS` (same for unknown email) |
+| POST | `/auth/logout` | – | `204`, cookie cleared, session row deleted | 401 |
+| GET | `/users/me` | – | `200 User` | 401 |
 
-**Rotation:** every `/auth/refresh` revokes the presented token and issues a new one in the same family.
-If a revoked token is ever presented again → revoke the **whole family** (likely theft) and return 401.
+```ts
+User = { id, email, name, isActive, isSuperuser, isVerified, createdAt }
+```
 
-## Auth endpoints
+Auth errors use FastAPI Users' format: `{"detail": "LOGIN_BAD_CREDENTIALS"}` or
+`{"detail": {"code": "REGISTER_INVALID_PASSWORD", "reason": "..."}}`. Users can't set `isActive` / `isSuperuser` /
+`isVerified`.
 
-| Method | Path | Body | Success | Captcha | Notes |
-|---|---|---|---|---|---|
-| POST | `/auth/register` | `{name, email, password, captchaToken}` | `200 {email, verificationRequired: true}` | ✅ `register` | Same response if the email already exists (no enumeration). Sends 6-digit code. |
-| POST | `/auth/verify-email` | `{email, code}` | `200 AuthResponse` + sets cookie | – | Code: hashed, 15-min TTL, max 5 attempts |
-| POST | `/auth/resend-code` | `{email, captchaToken}` | `200 {ok: true}` | ✅ `resend_code` | Always `ok` |
-| POST | `/auth/login` | `{email, password, captchaToken}` | `200 AuthResponse` + cookie | ✅ `login` | 401 `invalid_credentials`; 403 `email_not_verified` (only after the password is correct; also resend a code) |
-| POST | `/auth/google` | `{idToken}` | `200 AuthResponse` + cookie | – | Verify with `google.oauth2.id_token.verify_oauth2_token`: `aud`=client ID, `iss`=accounts.google.com, `email_verified`=true. Link to an existing user with the same email. |
-| POST | `/auth/refresh` | – (cookie) | `200 AuthResponse` + new cookie | – | 401 `unauthorized` if missing/expired/revoked |
-| POST | `/auth/logout` | – (cookie) | `204` | – | Revoke this refresh token, clear cookie |
-| POST | `/auth/logout-all` | – (Bearer) | `204` | – | Revoke all of the user's refresh tokens |
-| POST | `/auth/forgot-password` | `{email, captchaToken}` | `200 {ok: true}` | ✅ `forgot_password` | Always `ok`; sends code if the account exists |
-| POST | `/auth/reset-password` | `{email, code, newPassword}` | `204` | – | Revoke all sessions after reset |
-| GET | `/me` | – | `200 User` | – | |
-
-`AuthResponse = { accessToken, expiresIn, user: User }`
-`User = { id, email, name, role: 'user'|'admin', emailVerified, avatarUrl? }`
-
-### reCAPTCHA v3 (server side)
-POST `https://www.google.com/recaptcha/api/siteverify` with `secret` + `response`.
-Accept only if `success`, `action` matches the endpoint, `hostname` is ours and `score >= 0.5` (tune later).
-Failure → `400 captcha_failed`. In local dev (`RECAPTCHA_SECRET` empty) accept `dev-token`.
-
-### Rate limits (slowapi)
-- login: 5/min per IP+email, 20/hour per IP → `429 rate_limited`
-- register / resend / forgot: 3/min per IP
-- add growing delay after repeated failed logins for one account
-
-### Passwords
-argon2id (`pwdlib[argon2]`), 8–128 chars. Never log passwords, codes or tokens.
-
-## Chat endpoints (Bearer required)
+## Chat (session required)
 
 | Method | Path | Body | Success |
 |---|---|---|---|
-| GET | `/conversations` | – | `Conversation[]` newest first |
-| GET | `/conversations/{id}/messages` | – | `Message[]` oldest first (404 if not the user's) |
-| DELETE | `/conversations/{id}` | – | `204` |
-| POST | `/chat/messages` | `{conversationId?, content}` (1–2000 chars) | `SendMessageResponse` |
+| GET | `/conversations` | – | `Conversation[]`, most recently active first |
+| GET | `/conversations/{id}/messages` | – | `Message[]`, oldest first |
+| DELETE | `/conversations/{id}` | – | `204` (its messages are deleted too) |
+| POST | `/chat/messages` | `{conversationId?, content, language}` | `SendMessageResponse` |
 
-- `POST /chat/messages` without `conversationId` creates a conversation (title = first 60 chars).
-- Rate-limit sends per user (e.g. 20/min) → `429 rate_limited`. Plans/quotas are a product concern (Parenting, later), not part of v0.
-- Later this endpoint gets a streaming variant (SSE). The response shape stays the same, so the UI won't change.
+- `content`: 1–2000 characters after trimming (else 422). `language`: `"hy"` | `"en"`, the UI language; the
+  answer is written in it.
+- Without `conversationId` a new conversation is created (title = first 60 characters of the question).
+- Someone else's conversation (or an unknown id) answers **404** `{"detail": "not_found"}` for read, send and delete.
+- The answer can take a while (model + Knowledge Base). The server stops it after 60 s.
+- If answering fails, **nothing is saved**, so the user can simply retry:
+  `503 {"detail": "llm_unavailable"}` or `504 {"detail": "llm_timeout"}`.
 
 ```ts
-Conversation = { id, title: string|null, createdAt, updatedAt }
+Conversation = { id, title: string | null, createdAt, updatedAt }
 Message = {
-  id, conversationId, role: 'user'|'assistant', content, createdAt,
-  citations?: { id, sourceTitle, author?, page?, collection: string, url? }[],   // collection = 'parenting' | 'faith' | …
-  referral?: { kind: 'family'|'medical'|'priest', urgent: boolean } | null,  // a suggestion only; shown as a notice
-  status?: 'answered'|'refused'
+  id, conversationId, role: 'user' | 'assistant', content, createdAt,
+  status?: 'answered' | 'refused' | 'blocked',        // assistant messages only, see below
+  citations?: Citation[],                              // assistant messages only
+  referral?: { kind: 'family' | 'medical' | 'priest', urgent: boolean } | null,
 }
+Citation = { id, sourceTitle, author: string | null, page: number | null, collection: string, url: string | null }
 SendMessageResponse = { conversation, userMessage, assistantMessage }
 ```
 
-## Error codes
-`invalid_credentials`, `email_not_verified`, `invalid_code`, `rate_limited`, `captcha_failed`,
-`google_failed`, `unauthorized`, `forbidden`, `not_found`, `validation_error`
+### What `status`, `citations` and `referral` mean
+
+| `status` | Meaning | `content` |
+|---|---|---|
+| `answered` | a normal answer. Also used for the **emergency** message (with an urgent referral) | the answer, with `[1]`, `[2]`… markers that point to `citations` |
+| `refused` | the Assistant has no safe or sourced answer: the sources don't cover the question (no fitting collection, or nothing found), or the answer guardrail blocked the answer (e.g. medication dosing) | a short, polite explanation, often with a suggestion who to ask |
+| `blocked` | the question itself was rejected: empty / too long, a prompt-injection attempt, or harmful content | a short refusal |
+
+- **`citations`**: only the Knowledge Base passages the answer actually cites, in order of first use and
+  deduplicated. The marker `[n]` in `content` refers to the n-th passage given to the model, and its citation is
+  in this list. Shown as source chips: title (+ page), linked to `url` when it's present. An empty list means no
+  sources were cited (always empty for `refused` and `blocked`).
+- **`referral`**: a suggestion of human help, never a booking. `urgent: true` only for emergencies (shown as a red
+  notice). Otherwise it's a hint: `medical` for health topics or when the answer guardrail blocked a medical answer,
+  or the collection's specialist (`family`, `priest`) when the sources don't cover the question. `null` = none.
+
+## Health
+
+`GET /api/health` → `{"status": "ok"}`, no session needed (used by the Docker healthcheck).

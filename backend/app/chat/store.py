@@ -1,7 +1,7 @@
 """Database reads/writes for chat. Every function takes a session; the router keeps sessions short."""
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -10,6 +10,20 @@ from app.models import Conversation, Message
 
 HISTORY_LIMIT = 10
 TITLE_CHARS = 60
+
+_last_timestamp = datetime.min.replace(tzinfo=UTC)
+
+
+def _now() -> datetime:
+    """datetime.now(UTC), but strictly increasing within this process.
+
+    On Windows the clock only advances every ~15 ms, so two writes could get the same timestamp and
+    "newest first" / "oldest first" ordering would become random. (One backend process; SQLite.)
+    """
+    global _last_timestamp
+    now = datetime.now(UTC)
+    _last_timestamp = now if now > _last_timestamp else _last_timestamp + timedelta(microseconds=1)
+    return _last_timestamp
 
 
 async def get_owned_conversation(
@@ -54,7 +68,7 @@ async def recent_history(session: AsyncSession, conversation_id: uuid.UUID) -> l
 def new_conversation(session: AsyncSession, user_id: uuid.UUID, first_question: str) -> Conversation:
     title = " ".join(first_question.split())[:TITLE_CHARS]
     # id set now (not at flush), because add_message() needs it right away
-    conversation = Conversation(id=uuid.uuid4(), user_id=user_id, title=title, created_at=datetime.now(UTC))
+    conversation = Conversation(id=uuid.uuid4(), user_id=user_id, title=title, created_at=_now())
     session.add(conversation)
     return conversation
 
@@ -62,7 +76,7 @@ def new_conversation(session: AsyncSession, user_id: uuid.UUID, first_question: 
 def add_message(
     session: AsyncSession, conversation: Conversation, role: str, content: str, **extra
 ) -> Message:
-    now = datetime.now(UTC)
+    now = _now()
     message = Message(conversation_id=conversation.id, role=role, content=content, created_at=now, **extra)
     conversation.updated_at = now
     session.add(message)

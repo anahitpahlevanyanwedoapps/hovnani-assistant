@@ -56,7 +56,9 @@ async def test_send_creates_conversation_and_saves_both_messages(
     assert assistant["role"] == "assistant"
     assert assistant["content"].strip()  # the fake LLM's answer, through the real graph
     assert assistant["status"] == "answered"
-    assert assistant["citations"] == []
+    assert [cit["sourceTitle"] for cit in assistant["citations"]] == [
+        "Փորձնական աղբյուր․ Երեկոյան քնի ծես"
+    ] * 2
 
     assert await count(session_maker, Conversation) == 1
     assert await count(session_maker, Message) == 2

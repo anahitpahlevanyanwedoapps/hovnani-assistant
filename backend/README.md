@@ -40,14 +40,18 @@ app/
 │   ├── backend.py     # "session" cookie + DB session strategy, current_active_user
 │   └── router.py      # /auth/register, /auth/login, /auth/logout, /users/me
 └── ai/                # LangGraph pipeline (standalone: no DB, no HTTP request)
-    ├── state.py       # ChatState (+ guard)
-    ├── nodes/         # one module per node: guardrails (+ Bedrock guardrail wrapper), emergency (+ is_emergency check), refuse, route, retrieve, answer, output_check
+    ├── state.py       # ChatState, Passage, Citation
     ├── graph.py       # build_graph(), module-level `graph`
+    ├── nodes/         # one module per node:
+    │                  #   guardrails (+ Bedrock guardrail wrapper), emergency (+ is_emergency check), refuse,
+    │                  #   route (+ classify_route), retrieve, not_covered, answer (+ citations), output_check
+    ├── collections.py / collections.yaml   # knowledge collections (parenting, school)
     ├── llm.py         # get_llm(): fake or Bedrock
     ├── run.py         # terminal runner
-    └── prompts/       # system_hy.md, emergency_check.md, emergency_hy.md, emergency_en.md
+    └── prompts/       # system_hy.md, router.md, emergency_check.md, emergency_hy.md, emergency_en.md
+app/knowledge/kb.py    # search(): Bedrock Knowledge Base Retrieve (READ-ONLY), always filtered by collection
 alembic/               # async migrations (render_as_batch=True for SQLite)
-tests/                 # pytest, in-memory SQLite, fake LLM
+tests/                 # pytest, in-memory SQLite, all AI providers fake
 langgraph.json         # LangGraph Studio config
 ```
 
@@ -56,26 +60,32 @@ langgraph.json         # LangGraph Studio config
 ```
 START → guardrails ─┬─ block     → refuse → END
                     ├─ emergency → emergency → END
-                    └─ allow     → route → retrieve → answer → output_check → END
+                    └─ allow     → route ─┬─ no collection → not_covered → END
+                                          └─ collection    → retrieve ─┬─ no passages* → not_covered → END
+                                                                       └─ passages     → answer → output_check → END
 ```
+\* With `ALLOW_GENERAL_ANSWERS=true` (**development only**), "no passages" goes to `answer` in general mode.
 
 `POST /api/chat/messages` runs this graph (see `app/chat/router.py`). It also runs from the terminal and in LangGraph Studio.
 
-| Node | Now | Later |
-|---|---|---|
-| `guardrails` | invalid input → our emergency check → Bedrock guardrail (INPUT); see [Guardrails](#guardrails) | – |
-| `emergency` | fixed "get help now" text in `hy` / `en`, urgent medical referral (no model call) | real phone numbers (TODO in the prompt files) |
-| `refuse` | polite refusal in `hy` / `en` by reason, `status = "blocked"` | – |
-| `route` | always `collection = "general"` | classifier: parenting / school / faith / …, plus `referral` |
-| `retrieve` | no passages | vector search in the chosen collection |
-| `answer` | **real**: system prompt + history + question (+ passages) → LLM, streamed | citations from the passages used |
-| `output_check` | Bedrock guardrail (OUTPUT): block → safe fallback, mask → masked answer | our checks: language, sources present |
+| Node | What it does |
+|---|---|
+| `guardrails` | invalid input → our emergency check → Bedrock guardrail on the question; see [Guardrails](#guardrails) |
+| `emergency` | fixed "get help now" text in `hy` / `en`, urgent medical referral, no model call (phone numbers: TODO in the prompt files) |
+| `refuse` | polite refusal in `hy` / `en` by reason, `status = "blocked"` |
+| `route` | picks the collection (`parenting` / `school` / none) with a small model or keywords; a medical topic gets a non-urgent medical referral |
+| `retrieve` | searches the Bedrock Knowledge Base **filtered by that collection**, keeps passages with score ≥ `RETRIEVE_MIN_SCORE` |
+| `not_covered` | "I couldn't find this in my sources" (+ the collection's specialist), `status = "refused"` |
+| `answer` | answers **only from the numbered passages** with `[n]` markers; the markers used become `citations` |
+| `output_check` | Bedrock guardrail on the answer (block → fallback, mask → masked), then our language and sources checks (logged) |
 
-**Run it from the terminal** (streams the answer, then prints the final state as JSON):
+**Run it from the terminal.** It streams the answer, then prints status, guard, route, passages (title / page / score)
+and citations:
 
 ```bash
-uv run python -m app.ai.run "Ինչպե՞ս օգնել երեխային քնել"
-uv run python -m app.ai.run "How do I help my child sleep?" --lang en
+uv run python -m app.ai.run "Ինչպե՞ս սովորեցնել երեխային ինքնուրույն քնել"   # parenting → answer with [1] citations
+uv run python -m app.ai.run "Երեխաս չի ուզում դպրոց գնալ"                    # school → not_covered while school has no content
+uv run python -m app.ai.run "Ո՞րն է Ֆրանսիայի մայրաքաղաքը"                  # no collection → not_covered
 ```
 
 **Open it in LangGraph Studio:**
@@ -88,17 +98,53 @@ This opens Studio in the browser (API on http://127.0.0.1:2024). Pick the `assis
 `{"question": "...", "language": "hy"}`. Use `uv run --with` and not `uvx`: `uvx` runs the CLI in its own isolated
 environment, which doesn't have this project's packages, so the graph can't be imported. `colorama` is needed on Windows.
 
-**Switch to AWS Bedrock** in `backend/.env`:
+## Knowledge base
 
-```bash
-LLM_PROVIDER=bedrock
-BEDROCK_MODEL_ID=eu.anthropic.claude-...   # copied as-is from the Bedrock console (inference profile ids work)
-AWS_REGION=eu-central-1
-AWS_PROFILE=your-profile                    # locally; on EC2 the instance IAM role is used
-```
+Answers come only from one **Amazon Bedrock Knowledge Base** (Cohere Embed Multilingual v3, S3 Vectors).
+**The Assistant is read-only:** it only calls `Retrieve`, and it never uploads, edits, deletes or syncs documents
+(no admin endpoints, no S3 writes). A separate app (the future Parenting app) writes knowledge. That app must follow
+[docs/knowledge-contract.md](../docs/knowledge-contract.md): folder layout, the `.metadata.json` sidecar with
+`collection` / `source_type` / `title`, and how to ingest.
 
-Credentials always come from the default AWS chain. Never put access keys in code or `.env`.
-The default `LLM_PROVIDER=fake` streams a canned Armenian answer and needs no network. Tests always use it.
+- Every search is filtered by metadata `collection`, so a school question never gets parenting passages.
+- Collections are defined in `app/ai/collections.yaml`. A new collection needs both a new entry there and documents
+  with that slug.
+- Citations show the document `title` (or the file name), `author`, the PDF page and a link to `url`.
+
+## AI providers and settings
+
+Every AWS-backed part has a fake provider, so development and tests run without AWS.
+`ENVIRONMENT=production` refuses to start if any of them is fake / none or `ALLOW_GENERAL_ANSWERS=true`.
+
+| Setting | Default | Values / meaning |
+|---|---|---|
+| `ENVIRONMENT` | `development` | `production` = the safety check above |
+| `AWS_REGION` | – | region for every AWS call |
+| `LLM_PROVIDER` | `fake` | `fake` (canned answer citing [1][2]) / `bedrock` |
+| `BEDROCK_MODEL_ID` | – | answer model, used as-is (inference profile ids like `us.anthropic.…` work) |
+| `ROUTER_PROVIDER` | `fake` | `fake` (keywords) / `llm` |
+| `ROUTER_MODEL_ID` | `BEDROCK_MODEL_ID` | router model |
+| `ROUTER_MIN_CONFIDENCE` | `0.4` | below it → not_covered |
+| `KNOWLEDGE_PROVIDER` | `fake` | `fake` (2 sample parenting passages) / `bedrock` |
+| `BEDROCK_KB_ID` | – | knowledge base id |
+| `RETRIEVE_TOP_K` | `5` | passages per search |
+| `RETRIEVE_MIN_SCORE` | `0.3` | minimum relevance (0..1) |
+| `ALLOW_GENERAL_ANSWERS` | `false` | `true` = general answer when nothing is found. **Development only**; production refuses it |
+| `GUARDRAIL_PROVIDER`, `BEDROCK_GUARDRAIL_ID`, `BEDROCK_GUARDRAIL_VERSION` | `none` | see [Guardrails](#guardrails) |
+| `EMERGENCY_PROVIDER`, `EMERGENCY_MODEL_ID`, `GUARDRAIL_TIMEOUT_SECONDS` | `fake` | see [Guardrails](#guardrails) |
+
+Credentials always come from the default AWS chain (`AWS_PROFILE` locally, the instance IAM role on EC2).
+Never put access keys in code or `.env`.
+
+**IAM permissions** for the Assistant's AWS identity (and later the EC2 role):
+
+| Action | Resource |
+|---|---|
+| `bedrock:Retrieve` | the knowledge base (`arn:aws:bedrock:<region>:<account>:knowledge-base/<id>`) |
+| `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream` | the answer, router and emergency models (inference profile **and** the foundation models it routes to) |
+| `bedrock:ApplyGuardrail` | the guardrail (`arn:aws:bedrock:<region>:<account>:guardrail/<id>`) |
+
+**No S3 permissions are needed.** The Knowledge Base reads the bucket with its own service role.
 
 ## Guardrails
 
@@ -154,7 +200,7 @@ AWS_REGION=eu-central-1
 AWS_PROFILE=your-profile
 ```
 
-**Try it** (the final state shows `guard`):
+**Try it** (the printed result shows `guard`):
 
 ```bash
 uv run python -m app.ai.run "Ինչպե՞ս օգնել 2 տարեկանին ինքնուրույն քնել"        # allow → answered

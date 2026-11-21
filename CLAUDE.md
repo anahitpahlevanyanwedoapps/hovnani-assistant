@@ -63,10 +63,12 @@ Before saying a change is done, run the relevant lint, typecheck and tests, and 
 Moving to the **simplest email + password auth**: register, login, logout and `GET /api/users/me`, using a cookie
 session stored in SQLite, deployed as two Docker containers (nginx frontend on :8080 proxying `/api/` to the backend).
 Out of scope for now: email verification, forgot/reset password, Google sign-in, reCAPTCHA, rate limits, refresh tokens.
-Code and docs still describe those older features (JWT + refresh rotation, captcha, Google). They are being
-removed, so don't build on them. Chat is real now: conversations and messages are stored in SQLite and answers come
-from the LangGraph graph (fake LLM by default). Answers are returned as one JSON response for now; SSE streaming
-is the next chat step.
+Those older features (JWT + refresh rotation, captcha, Google) are gone, so don't build on them.
+Chat is real: conversations and messages are stored in SQLite. Answers come from the LangGraph graph (`app/ai`):
+guardrails → route (collection) → retrieve from the **Amazon Bedrock Knowledge Base** (read-only, always filtered by
+`collection`; the writer contract is `docs/knowledge-contract.md`) → answer with `[n]` citations → output_check.
+The Assistant never writes knowledge (no ingest, no admin endpoints, no S3 writes). Every AWS part has a fake
+provider. Answers are returned as one JSON response for now; SSE streaming is the next chat step.
 
 ## Rules for the upcoming chat-backend task (streaming answers, LangGraph + AWS Bedrock)
 Not part of the auth task. Apply them when the chat backend is built:

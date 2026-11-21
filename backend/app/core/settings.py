@@ -16,6 +16,8 @@ class Settings(BaseSettings):
     # Signs nothing user-visible yet, but required so a real key is always set. Generate with:
     #   python -c "import secrets; print(secrets.token_urlsafe(48))"
     secret_key: str = Field(min_length=32)
+    # "production" refuses to start with any fake/none AI provider or ALLOW_GENERAL_ANSWERS=true
+    environment: Literal["development", "production"] = "development"
     # true behind HTTPS (production); false for http://localhost
     cookie_secure: bool = False
     database_url: str = "sqlite+aiosqlite:///./data/assistant.db"
@@ -41,7 +43,7 @@ class Settings(BaseSettings):
     # per call, for both the guardrail and the emergency check
     guardrail_timeout_seconds: float = Field(default=5, gt=0)
 
-    # --- Router (app/ai/router.py) ---
+    # --- Router (app/ai/nodes/route.py) ---
     # "fake" = keyword matching; "llm" = small Bedrock model with structured output
     router_provider: Literal["fake", "llm"] = "fake"
     # optional; falls back to BEDROCK_MODEL_ID
@@ -56,9 +58,9 @@ class Settings(BaseSettings):
     retrieve_top_k: int = Field(default=5, ge=1, le=100)
     # results scoring below this are dropped (0..1)
     retrieve_min_score: float = Field(default=0.3, ge=0, le=1)
-    # true = answer generally (and say so) when no passages are found; false = not_covered.
-    # true for development, false in production.
-    allow_general_answers: bool = True
+    # false = no passages found -> "not covered by my sources" (the default, required in production);
+    # true  = a short general answer that says no sources were found (DEVELOPMENT ONLY)
+    allow_general_answers: bool = False
 
     @model_validator(mode="after")
     def _check_aws_settings(self) -> "Settings":
@@ -88,6 +90,25 @@ class Settings(BaseSettings):
                 raise ValueError("KNOWLEDGE_PROVIDER=bedrock needs BEDROCK_KB_ID")
             if not self.aws_region:
                 raise ValueError("KNOWLEDGE_PROVIDER=bedrock needs AWS_REGION")
+        if self.environment == "production":
+            problems = [
+                f"{name}={value}"
+                for name, value, fake in (
+                    ("LLM_PROVIDER", self.llm_provider, "fake"),
+                    ("EMERGENCY_PROVIDER", self.emergency_provider, "fake"),
+                    ("GUARDRAIL_PROVIDER", self.guardrail_provider, "none"),
+                    ("ROUTER_PROVIDER", self.router_provider, "fake"),
+                    ("KNOWLEDGE_PROVIDER", self.knowledge_provider, "fake"),
+                )
+                if value == fake
+            ]
+            if self.allow_general_answers:
+                problems.append("ALLOW_GENERAL_ANSWERS=true")
+            if problems:
+                raise ValueError(
+                    "ENVIRONMENT=production refuses to start with development settings: "
+                    + ", ".join(problems)
+                )
         return self
 
 

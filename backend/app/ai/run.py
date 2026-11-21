@@ -2,6 +2,9 @@
 
 uv run python -m app.ai.run "Ինչպե՞ս օգնել երեխային քնել"
 uv run python -m app.ai.run "How do I help my child sleep?" --lang en
+
+Streams the answer, then prints a summary: status, guard, route, passages (title / page / score, not the
+full text), citations and referral.
 """
 
 import argparse
@@ -10,6 +13,26 @@ import json
 import sys
 
 from app.ai.graph import graph
+
+
+def summary(final: dict) -> dict:
+    return {
+        "status": final.get("status"),
+        "guard": final.get("guard"),
+        "route": final.get("route"),
+        "collection": final.get("collection"),
+        "passages": [
+            {
+                "n": i,
+                "title": p.get("source_title"),
+                "page": p.get("page"),
+                "score": round(p.get("score", 0), 3),
+            }
+            for i, p in enumerate(final.get("passages") or [], start=1)
+        ],
+        "citations": final.get("citations"),
+        "referral": final.get("referral"),
+    }
 
 
 async def main(question: str, language: str) -> None:
@@ -27,10 +50,12 @@ async def main(question: str, language: str) -> None:
         else:
             final = chunk
 
-    if not streamed and final.get("answer"):  # e.g. a refusal: not produced by the LLM, so not streamed
-        print(final["answer"], end="")
-    print("\n\n--- final state ---")
-    print(json.dumps(final, ensure_ascii=False, indent=2))
+    # not streamed: refusals / emergency / not_covered texts (not from the LLM). If the answer was changed
+    # after streaming (unknown [n] markers removed, guardrail fallback), the final text is printed too.
+    if final.get("answer") and (not streamed or final.get("status") == "refused"):
+        print(("\n\n--- final answer ---\n" if streamed else "") + final["answer"], end="")
+    print("\n\n--- result ---")
+    print(json.dumps(summary(final), ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

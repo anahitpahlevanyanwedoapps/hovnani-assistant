@@ -1,0 +1,166 @@
+"""Search the Amazon Bedrock Knowledge Base (READ-ONLY). See docs/knowledge-contract.md for the metadata.
+
+KNOWLEDGE_PROVIDER:
+  "fake"    = canned Armenian passages for the parenting collection (no AWS)
+  "bedrock" = bedrock-agent-runtime Retrieve, ALWAYS filtered by metadata `collection`
+Errors / timeout -> a warning in the log and no passages (the graph then answers "not covered").
+
+Credentials: the default AWS chain. IAM: bedrock:Retrieve on the knowledge base. No S3 permissions needed.
+"""
+
+import asyncio
+import logging
+from functools import lru_cache
+from pathlib import PurePosixPath
+from typing import Any
+from urllib.parse import unquote, urlparse
+
+from app.ai.state import Passage
+from app.core.settings import get_settings
+
+log = logging.getLogger(__name__)
+
+SEARCH_TIMEOUT_SECONDS = 8
+PAGE_KEY = "x-amz-bedrock-kb-document-page-number"
+CHUNK_ID_KEY = "x-amz-bedrock-kb-chunk-id"
+
+
+async def search(question: str, collection: str, k: int) -> list[Passage]:
+    """Top-k passages of `collection` for the question, best first, without those below RETRIEVE_MIN_SCORE."""
+    settings = get_settings()
+    try:
+        if settings.knowledge_provider == "fake":
+            found = _fake_search(collection)
+        else:
+            found = await asyncio.wait_for(
+                asyncio.to_thread(_bedrock_search, question, collection, k), timeout=SEARCH_TIMEOUT_SECONDS
+            )
+    except Exception as exc:
+        code = _aws_error_code(exc)
+        if "AccessDenied" in code or "AccessDenied" in type(exc).__name__:
+            log.warning(
+                "Knowledge Base search denied (%s): the AWS identity needs bedrock:Retrieve on KB %s",
+                code or type(exc).__name__,
+                settings.bedrock_kb_id,
+            )
+        else:
+            log.warning("Knowledge Base search failed (%s %s); no passages", type(exc).__name__, code)
+        return []
+
+    kept = [p for p in found if p["score"] >= settings.retrieve_min_score]
+    log.info(
+        "kb search: collection=%s results=%d kept=%d top_score=%.3f",
+        collection,
+        len(found),
+        len(kept),
+        max((p["score"] for p in found), default=0.0),
+    )
+    return kept
+
+
+# ---------- Bedrock ----------
+
+
+@lru_cache
+def _client() -> Any:
+    import boto3  # lazy: slow to import, not needed for the fake provider
+    from botocore.config import Config
+
+    return boto3.client(
+        "bedrock-agent-runtime",
+        region_name=get_settings().aws_region,
+        config=Config(connect_timeout=5, read_timeout=SEARCH_TIMEOUT_SECONDS, retries={"max_attempts": 2}),
+    )
+
+
+def _bedrock_search(question: str, collection: str, k: int) -> list[Passage]:
+    response = _client().retrieve(
+        knowledgeBaseId=get_settings().bedrock_kb_id,
+        retrievalQuery={"text": question},
+        retrievalConfiguration={
+            "vectorSearchConfiguration": {
+                "numberOfResults": k,
+                # never search across collections
+                "filter": {"equals": {"key": "collection", "value": collection}},
+            }
+        },
+    )
+    return [_to_passage(r, i, collection) for i, r in enumerate(response.get("retrievalResults", []))]
+
+
+def _to_passage(result: dict, index: int, collection: str) -> Passage:
+    md = result.get("metadata") or {}
+    uri = (result.get("location") or {}).get("s3Location", {}).get("uri", "")
+    page = _as_int(md.get(PAGE_KEY))
+    document_id = _as_str(md.get("document_id"))
+    file_name = unquote(PurePosixPath(urlparse(uri).path).name) if uri else ""
+    passage_id = _as_str(md.get(CHUNK_ID_KEY)) or f"{document_id or uri or 'doc'}:{page or 0}:{index}"
+    return Passage(
+        id=passage_id,
+        text=(result.get("content") or {}).get("text", ""),
+        source_title=_as_str(md.get("title")) or file_name or "Untitled",
+        author=_as_str(md.get("author")),
+        page=page,
+        collection=_as_str(md.get("collection")) or collection,
+        url=_as_str(md.get("url")),
+        score=float(result.get("score") or 0.0),
+    )
+
+
+def _as_str(value: Any) -> str | None:
+    if value is None or value == "":
+        return None
+    if isinstance(value, list):  # KB metadata can be a list of strings
+        return ", ".join(str(v) for v in value) or None
+    return str(value)
+
+
+def _as_int(value: Any) -> int | None:
+    try:
+        return int(float(value)) if value not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _aws_error_code(exc: Exception) -> str:
+    response = getattr(exc, "response", None)
+    if isinstance(response, dict):
+        return str(response.get("Error", {}).get("Code", ""))
+    return ""
+
+
+# ---------- fake ----------
+
+_FAKE_PARENTING: list[Passage] = [
+    Passage(
+        id="fake-parenting-sleep-1",
+        text=(
+            "Փոքր երեխաների համար օգտակար է ամեն երեկո կրկնվող նույն ծեսը՝ լոգանք, պիժամա, կարճ գիրք և "
+            "լույսերի մարում մոտավորապես նույն ժամին։ Կանխատեսելի հաջորդականությունը օգնում է երեխային "
+            "հանգստանալ և ավելի հեշտ քնել։"
+        ),
+        source_title="Փորձնական աղբյուր․ Երեկոյան քնի ծես",
+        author="Hovnani (sample)",
+        page=1,
+        collection="parenting",
+        url=None,
+        score=0.82,
+    ),
+    Passage(
+        id="fake-parenting-sleep-2",
+        text=(
+            "Ինքնուրույն քնել սովորելու համար երեխային պառկեցրեք քնկոտ, բայց դեռ արթուն վիճակում։ Եթե նա "
+            "արթնանում է, մոտեցեք կարճ և հանգիստ, առանց լույսը վառելու և առանց երկար խաղի։"
+        ),
+        source_title="Փորձնական աղբյուր․ Երեկոյան քնի ծես",
+        author="Hovnani (sample)",
+        page=2,
+        collection="parenting",
+        url=None,
+        score=0.74,
+    ),
+]
+
+
+def _fake_search(collection: str) -> list[Passage]:
+    return [dict(p) for p in _FAKE_PARENTING] if collection == "parenting" else []  # type: ignore[misc]
