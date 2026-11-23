@@ -1,6 +1,12 @@
 import operator
 from typing import Annotated, Literal, TypedDict
 
+
+def _merge(old: dict | None, new: dict | None) -> dict:
+    """Reducer for dict keys: later nodes add entries."""
+    return {**(old or {}), **(new or {})}
+
+
 Language = Literal["hy", "en"]
 Status = Literal["answered", "refused", "blocked"]
 
@@ -30,6 +36,8 @@ class ChatState(TypedDict, total=False):
     # "this result may need a human look" markers (see ReviewFlag). Nodes only APPEND (operator.add), and
     # a flag never changes what the user gets.
     review_flags: Annotated[list[str], operator.add]
+    # {node: prompt version it used}, e.g. {"route": "v1", "answer": "v1"} (see app/ai/prompt_files.py)
+    prompt_versions: Annotated[dict[str, str], _merge]
 
 
 class RouteInfo(TypedDict):
@@ -79,11 +87,13 @@ def make_guard(
 # Why an answer may need a human review. Saved with the assistant message; only admins see them.
 ReviewFlag = Literal[
     "guardrail_error",  # input guardrail call failed, the question was allowed (fail-open)
+    "guardrail_blocked_harmful",  # input guardrail blocked as harmful (emergency check, crisis lines)
     "emergency_check_error",  # emergency check failed, treated as "not an emergency"
     "router_fallback",  # LLM router failed, keyword routing was used
     "router_low_confidence",  # router confidence < ROUTER_MIN_CONFIDENCE + 0.2
     "retrieval_error",  # Knowledge Base search failed (the user got "not covered")
     "retrieval_weak",  # best passage score < RETRIEVE_MIN_SCORE + 0.15
+    "retrieval_query_truncated",  # long question: only its end was used as the search query (informational)
     "no_citations",  # passages were given but the answer cites none
     "language_mismatch",  # the answer seems to be in another language
     "output_blocked",  # the answer guardrail blocked the answer (fallback text shown)
@@ -93,7 +103,7 @@ ReviewFlag = Literal[
 ]
 REVIEW_FLAGS: tuple[str, ...] = ReviewFlag.__args__  # type: ignore[attr-defined]
 # flags that alone don't put a message in the review queue
-INFO_FLAGS = frozenset({"not_covered"})
+INFO_FLAGS = frozenset({"not_covered", "retrieval_query_truncated"})
 
 
 def needs_review(flags: list[str]) -> bool:

@@ -6,19 +6,18 @@ LLM_PROVIDER "fake": fixed texts. "bedrock": the main model with prompts/convers
 """
 
 import logging
-from functools import cache
-from pathlib import Path
 
 from langchain_core.messages import HumanMessage, SystemMessage
 
 from app.ai.collections import topics_text
 from app.ai.llm import get_llm
+from app.ai.prompt_files import load_prompt, prompt_version
 from app.ai.state import ChatState
 from app.core.settings import get_settings
 
 log = logging.getLogger(__name__)
 
-PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+PROMPT_FILE = "converse.md"
 LANGUAGE_NAMES = {"hy": "Armenian (հայերեն)", "en": "English"}
 
 FAKE = {
@@ -78,9 +77,13 @@ async def converse(state: ChatState) -> ChatState:
         except Exception as exc:  # a greeting / clarifying question must not fail the whole message
             log.warning("converse: model call failed (%s); using the fixed text", type(exc).__name__)
             text = FAKE[intent][language].format(topics=topics)
-    return {"answer": text, "status": "answered", "citations": []}
+    return {
+        "answer": text,
+        "status": "answered",
+        "citations": [],
+        "prompt_versions": {"converse": prompt_version(PROMPT_FILE)},
+    }
 
 
-@cache
 def _prompt() -> str:
-    return (PROMPTS_DIR / "converse.md").read_text(encoding="utf-8")
+    return load_prompt(PROMPT_FILE)

@@ -4,12 +4,16 @@ KNOWLEDGE_PROVIDER:
   "fake"    = canned Armenian passages for the parenting collection (no AWS)
   "bedrock" = bedrock-agent-runtime Retrieve, ALWAYS filtered by metadata `collection`
 Errors / timeout -> a warning in the log and no passages (the graph then answers "not covered").
+Long questions: Retrieve has a query length limit, so the search query is the END of the question, at most
+RETRIEVE_MAX_QUERY_CHARS (cut at a word boundary). If Retrieve still answers ValidationException, it is
+retried once with RETRY_QUERY_CHARS.
 
 Credentials: the default AWS chain. IAM: bedrock:Retrieve on the knowledge base. No S3 permissions needed.
 """
 
 import asyncio
 import logging
+import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import PurePosixPath
@@ -22,6 +26,7 @@ from app.core.settings import get_settings
 log = logging.getLogger(__name__)
 
 SEARCH_TIMEOUT_SECONDS = 8
+RETRY_QUERY_CHARS = 500
 PAGE_KEY = "x-amz-bedrock-kb-document-page-number"
 CHUNK_ID_KEY = "x-amz-bedrock-kb-chunk-id"
 
@@ -30,6 +35,7 @@ CHUNK_ID_KEY = "x-amz-bedrock-kb-chunk-id"
 class SearchResult:
     passages: list[Passage]  # kept passages (score >= RETRIEVE_MIN_SCORE), best first
     failed: bool = False  # the search itself failed (AWS error / timeout)
+    query_truncated: bool = False  # the question was too long, only its end was searched
 
 
 async def search(question: str, collection: str, k: int) -> list[Passage]:
@@ -40,13 +46,23 @@ async def search(question: str, collection: str, k: int) -> list[Passage]:
 async def search_kb(question: str, collection: str, k: int) -> SearchResult:
     """Like search(), but also says whether the search failed (errors are logged, never raised)."""
     settings = get_settings()
+    query = search_query(question, settings.retrieve_max_query_chars)
+    truncated = query != question.strip()
     try:
         if settings.knowledge_provider == "fake":
             found = _fake_search(collection)
         else:
-            found = await asyncio.wait_for(
-                asyncio.to_thread(_bedrock_search, question, collection, k), timeout=SEARCH_TIMEOUT_SECONDS
-            )
+            try:
+                found = await _bedrock_search_async(query, collection, k)
+            except Exception as exc:
+                shorter = search_query(query, RETRY_QUERY_CHARS)
+                if not _is_validation_error(exc) or shorter == query:
+                    raise
+                log.warning(
+                    "Knowledge Base rejected the query (ValidationException); retrying with a shorter one"
+                )
+                found = await _bedrock_search_async(shorter, collection, k)
+                truncated = True
     except Exception as exc:
         code = _aws_error_code(exc)
         if "AccessDenied" in code or "AccessDenied" in type(exc).__name__:
@@ -57,7 +73,7 @@ async def search_kb(question: str, collection: str, k: int) -> SearchResult:
             )
         else:
             log.warning("Knowledge Base search failed (%s %s); no passages", type(exc).__name__, code)
-        return SearchResult(passages=[], failed=True)
+        return SearchResult(passages=[], failed=True, query_truncated=truncated)
 
     kept = [p for p in found if p["score"] >= settings.retrieve_min_score]
     log.info(
@@ -67,7 +83,32 @@ async def search_kb(question: str, collection: str, k: int) -> SearchResult:
         len(kept),
         max((p["score"] for p in found), default=0.0),
     )
-    return SearchResult(passages=kept)
+    return SearchResult(passages=kept, query_truncated=truncated)
+
+
+def search_query(question: str, max_chars: int) -> str:
+    """The question itself, or its last `max_chars` characters starting at a word boundary.
+
+    The end is kept because that's where the actual question usually is (after the background story).
+    """
+    text = question.strip()
+    if len(text) <= max_chars:
+        return text
+    tail = text[-max_chars:]
+    if not text[-max_chars - 1].isspace():  # the cut fell inside a word: drop that partial word
+        parts = re.split(r"\s+", tail, maxsplit=1)
+        tail = parts[1] if len(parts) == 2 and parts[1].strip() else tail
+    return tail.strip()
+
+
+def _is_validation_error(exc: Exception) -> bool:
+    return "ValidationException" in (_aws_error_code(exc), type(exc).__name__)
+
+
+async def _bedrock_search_async(query: str, collection: str, k: int) -> list[Passage]:
+    return await asyncio.wait_for(
+        asyncio.to_thread(_bedrock_search, query, collection, k), timeout=SEARCH_TIMEOUT_SECONDS
+    )
 
 
 # ---------- Bedrock ----------

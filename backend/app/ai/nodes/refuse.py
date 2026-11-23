@@ -1,3 +1,4 @@
+from app.ai.prompt_files import load_prompt, prompt_version
 from app.ai.state import ChatState
 
 # by guard["reason"]; anything not listed uses "harmful"
@@ -22,10 +23,28 @@ REFUSALS = {
     },
 }
 
+# A "harmful" block may hide a cry for help, so that refusal always also points to emergency / crisis help.
+HELP_INTRO = {
+    "hy": "Եթե դուք կամ որևէ մեկը հիմա վտանգի մեջ է, խնդրում ենք դիմել օգնության՝",
+    "en": "If you or someone else may be in danger right now, please get help:",
+}
+
 
 def refuse(state: ChatState) -> ChatState:
-    """Polite refusal in the user's language, chosen by why the guardrails blocked the question."""
+    """Polite refusal in the user's language, chosen by why the guardrails blocked the question.
+    The "harmful" refusal adds the help lines from prompts/emergency_<language>.md."""
     reason = (state.get("guard") or {}).get("reason", "invalid_input")
-    texts = REFUSALS.get(reason, REFUSALS["harmful"])
     language = "en" if state.get("language") == "en" else "hy"
-    return {"answer": texts[language], "status": "blocked"}
+    if reason in REFUSALS and reason != "harmful":
+        return {"answer": REFUSALS[reason][language], "status": "blocked"}
+    return {
+        "answer": f"{REFUSALS['harmful'][language]}\n\n{help_lines(language)}",
+        "status": "blocked",
+        "prompt_versions": {"refuse": prompt_version(f"emergency_{language}.md")},
+    }
+
+
+def help_lines(language: str) -> str:
+    """HELP_INTRO + the bullet lines (who to call) of the reviewed emergency message."""
+    bullets = [line.strip() for line in load_prompt(f"emergency_{language}.md").splitlines()]
+    return "\n".join([HELP_INTRO[language], *(b for b in bullets if b.startswith("- "))])

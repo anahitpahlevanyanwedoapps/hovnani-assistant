@@ -98,15 +98,15 @@ Superusers are set with `uv run python -m app.cli make-admin <email>` (never thr
 | GET | `/admin/review` | `?status=open\|reviewed` (default `open`), `&flag=<ReviewFlag>\|feedback_down`, `&page=1…` | `ReviewPage` (20 per page, newest first) |
 | POST | `/admin/review/{id}` | `{note?}` (at most 1000 characters) | `ReviewItem` (now reviewed); 404 if it isn't an assistant message |
 
-- Without `flag`: answers that **need review** (a review flag other than `not_covered`, or rated `down`).
+- Without `flag`: answers that **need review** (a review flag other than the informational `not_covered` / `retrieval_query_truncated`, or rated `down`).
   With `flag`: every answer carrying that flag (so `not_covered` answers can be browsed too); `feedback_down`
   means rated 👎.
 - `open` = not reviewed yet, `reviewed` = marked reviewed. Unknown `status` / `flag` values answer 422.
 
 ```ts
-ReviewFlag = 'guardrail_error' | 'emergency_check_error' | 'router_fallback' | 'router_low_confidence'
-  | 'retrieval_error' | 'retrieval_weak' | 'no_citations' | 'language_mismatch' | 'output_blocked'
-  | 'output_guardrail_error' | 'emergency' | 'not_covered'
+ReviewFlag = 'guardrail_error' | 'guardrail_blocked_harmful' | 'emergency_check_error' | 'router_fallback'
+  | 'router_low_confidence' | 'retrieval_error' | 'retrieval_weak' | 'retrieval_query_truncated' | 'no_citations'
+  | 'language_mismatch' | 'output_blocked' | 'output_guardrail_error' | 'emergency' | 'not_covered'
 ReviewItem = {
   id, conversationId, userId,              // the user by id only: no email or name
   createdAt, question: string | null,      // the user question right before this answer

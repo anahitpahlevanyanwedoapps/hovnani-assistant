@@ -12,6 +12,20 @@ assistant/
     └── api-contract.md
 ```
 
+## Documentation
+
+| Doc | What |
+|---|---|
+| [docs/validation.md](docs/validation.md) | input / output checks, failure handling, review flags and feedback, tests, evaluation |
+| [docs/prompt-changes.md](docs/prompt-changes.md) | how prompts are changed and measured; log of every prompt change with eval results |
+| [docs/api-contract.md](docs/api-contract.md) | the HTTP API between frontend and backend |
+| [docs/knowledge-contract.md](docs/knowledge-contract.md) | rules for apps that write to the Knowledge Base |
+| [backend/README.md](backend/README.md) | backend setup, AI graph, settings, guardrails, evaluation |
+
+Validation commands (in `backend/`): `uv run pytest` (tests, never call AWS) ·
+`uv run python eval/run_eval.py` (evaluation with the configured providers) ·
+`uv run python -m app.cli make-admin <email>` (lets a user open `/admin/review` to review flagged answers).
+
 ## Run the frontend (no backend needed)
 
 ```bash

@@ -58,6 +58,9 @@ class Settings(BaseSettings):
     retrieve_top_k: int = Field(default=5, ge=1, le=100)
     # results scoring below this are dropped (0..1)
     retrieve_min_score: float = Field(default=0.3, ge=0, le=1)
+    # the Bedrock Retrieve query has a length limit: longer questions are searched with their END only
+    # (cut at a word boundary); the answer model still gets the full question
+    retrieve_max_query_chars: int = Field(default=1000, ge=100, le=20000)
     # false = no passages found -> "not covered by my sources" (the default, required in production);
     # true  = a short general answer that says no sources were found (DEVELOPMENT ONLY)
     allow_general_answers: bool = False

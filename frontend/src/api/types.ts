@@ -91,11 +91,13 @@ export interface FeedbackResponse {
 /** Why an answer may need a human look (backend app/ai/state.py ReviewFlag). */
 export const REVIEW_FLAGS = [
   'guardrail_error',
+  'guardrail_blocked_harmful',
   'emergency_check_error',
   'router_fallback',
   'router_low_confidence',
   'retrieval_error',
   'retrieval_weak',
+  'retrieval_query_truncated',
   'no_citations',
   'language_mismatch',
   'output_blocked',

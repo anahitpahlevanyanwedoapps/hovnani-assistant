@@ -4,7 +4,7 @@ uv run python -m app.ai.run "Ինչպե՞ս օգնել երեխային քնել
 uv run python -m app.ai.run "How do I help my child sleep?" --lang en
 
 Streams the answer, then prints a summary: status, guard, route, passages (title / page / score, not the
-full text), citations and referral.
+full text), citations, referral, review flags and the prompt version each node used.
 """
 
 import argparse
@@ -33,6 +33,7 @@ def summary(final: dict) -> dict:
         "citations": final.get("citations"),
         "referral": final.get("referral"),
         "review_flags": final.get("review_flags") or [],
+        "prompt_versions": final.get("prompt_versions") or {},
     }
 
 

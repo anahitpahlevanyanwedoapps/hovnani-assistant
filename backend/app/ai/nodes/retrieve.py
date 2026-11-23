@@ -11,7 +11,8 @@ async def retrieve(state: ChatState) -> ChatState:
     this order by the answer node. No collection -> no search.
 
     Review flags: "retrieval_error" (the search failed, so the user gets "not covered"), "retrieval_weak"
-    (passages were found, but even the best one is only just above RETRIEVE_MIN_SCORE).
+    (passages were found, but even the best one is only just above RETRIEVE_MIN_SCORE),
+    "retrieval_query_truncated" (a long question was searched with its end only; informational).
     """
     collection = state.get("collection")
     if not collection:
@@ -19,10 +20,13 @@ async def retrieve(state: ChatState) -> ChatState:
     settings = get_settings()
     result = await search_kb(state["question"], collection, settings.retrieve_top_k)
     update: ChatState = {"passages": result.passages}
+    flags = ["retrieval_query_truncated"] if result.query_truncated else []
     if result.failed:
-        update["review_flags"] = ["retrieval_error"]
+        flags.append("retrieval_error")
     elif result.passages:
         best = max(p["score"] for p in result.passages)
         if best < round(settings.retrieve_min_score + WEAK_SCORE_MARGIN, 6):
-            update["review_flags"] = ["retrieval_weak"]
+            flags.append("retrieval_weak")
+    if flags:
+        update["review_flags"] = flags
     return update

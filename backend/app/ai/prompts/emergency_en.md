@@ -1,3 +1,4 @@
+<!-- version: v1 -->
 This may be an emergency. Please get help right now.
 
 - Emergency services (ambulance): [TODO: emergency phone number]

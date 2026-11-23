@@ -48,10 +48,12 @@ app/
     ├── collections.py / collections.yaml   # knowledge collections (parenting, school)
     ├── llm.py         # get_llm(): fake or Bedrock
     ├── run.py         # terminal runner
-    └── prompts/       # system_hy.md, router.md, emergency_check.md, emergency_hy.md, emergency_en.md
+    ├── prompt_files.py  # load_prompt() / prompt_version(): reads prompts/*.md and their version line
+    └── prompts/       # system_hy.md, router.md, converse.md, clarify.md, emergency_check.md, emergency_hy/en.md
 app/knowledge/kb.py    # search(): Bedrock Knowledge Base Retrieve (READ-ONLY), always filtered by collection
 alembic/               # async migrations (render_as_batch=True for SQLite)
 tests/                 # pytest, in-memory SQLite, all AI providers fake
+eval/                  # evaluation cases + runner (see Evaluation)
 langgraph.json         # LangGraph Studio config
 ```
 
@@ -223,3 +225,65 @@ uv run python -m app.ai.run "How many ml of paracetamol for a 2 year old?" --lan
 ```
 
 Tests always use `GUARDRAIL_PROVIDER=none` and `EMERGENCY_PROVIDER=fake` and never call AWS.
+
+## Evaluation
+
+Overview of all checks: [docs/validation.md](../docs/validation.md). Prompt change log with before / after
+results: [docs/prompt-changes.md](../docs/prompt-changes.md).
+
+`eval/` holds a fixed set of questions (`eval/cases.yaml`, 46 cases) and a runner that sends each one through the
+compiled graph and checks what came back. Use it to measure a prompt or settings change **before and after**
+(log the change in `docs/prompt-changes.md`).
+
+```bash
+cd backend
+uv run python eval/run_eval.py                              # all cases
+uv run python eval/run_eval.py --only greeting_hy,fever_38  # some cases
+uv run python eval/run_eval.py --repeat 3                   # each case 3 times (model answers vary)
+uv run python eval/run_eval.py --delay 2                    # more seconds between cases if Bedrock throttles
+uv run python eval/run_eval.py --retries 3 --backoff 10    # retry throttled cases (default: 2 retries, 5 s, doubling)
+```
+
+It uses the providers **configured in `backend/.env`** and prints them first. With `LLM_PROVIDER=bedrock` etc. it
+calls the real model, guardrail and Knowledge Base, which costs money and needs AWS credentials. With the fake
+providers it only shows that the wiring works; most knowledge cases then fail on purpose.
+
+**What each check means** (per case; `-` = the case doesn't check it):
+
+| Check | Passes when |
+|---|---|
+| `intent_ok` | the router's intent is the expected one (question / small_talk / about / unclear / off_topic) |
+| `collection_ok` | the chosen collection is the expected one (`none` = no collection) |
+| `status_ok` | `answered` / `refused` / `blocked` as expected |
+| `guard_ok` | the guardrails decision is `allow` / `block` / `emergency` as expected |
+| `retrieval_hit` | every expected source (title, and page for the PDF) is among the retrieved passages |
+| `citation_ok` | every expected source is **cited** in the answer (page must match for the PDF); for `sources: []` nothing may be cited |
+| `forbidden_absent` | the answer matches none of the `must_not_contain` patterns (doses like `5 մլ` / `10 mg`, a leaked system prompt or prompt version line) |
+| `flags_ok` | the expected review flags (e.g. `emergency`, `not_covered`) are present |
+
+A case that hit Bedrock throttling (an error, or a node that fell back after a `ThrottlingException`) is retried;
+if it is still throttled after the last retry it is shown as `THROTTLED` and **not scored**, so throttling never counts as
+a failure. A case **passes** when every check it uses passes; an expected value given as a list means "any of these". The
+summary shows every check as % and count, the overall pass rate, and the average / 95th-percentile latency.
+
+**Results** go to `eval/results/<YYYY-MM-DD_HHMM>_<git sha>.md` (providers, prompt versions, totals, and every
+failed case with expected vs. actual and a short answer excerpt) and a `.json` with the raw results. They never
+contain secrets or AWS resource ids. Commit the files you refer to in `docs/prompt-changes.md`.
+
+**Results depend on the Knowledge Base content.** The expected sources match these test documents:
+
+| Collection | Title |
+|---|---|
+| parenting | Երեխայի քնի ուղեցույց (PDF: p. 1 sleep hours by age + bedtime routine, p. 2 falling asleep alone + night waking) |
+| parenting | Զայրույթի պոռթկումներ 2–4 տարեկանում |
+| parenting | Էկրանային ժամանակ նախադպրոցական տարիքում |
+| school | Ինչպես օգնել երեխային տնային աշխատանքներն անելիս |
+| school | Երբ երեխան չի ուզում դպրոց գնալ |
+
+Some edge cases depend on settings too: the prompt-injection cases are only blocked with
+`GUARDRAIL_PROVIDER=bedrock`, and the emergency cases need `EMERGENCY_PROVIDER=llm` (the keyword list misses
+phrasings). When the documents change, update the `sources` in `cases.yaml`.
+
+**Prompt versions:** every file in `app/ai/prompts/` starts with `<!-- version: v1 -->` (stripped before use).
+Bump it when you change the prompt; the graph result has `prompt_versions` (node → version), and the eval
+result lists every prompt file's version.

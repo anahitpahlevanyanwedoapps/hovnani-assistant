@@ -14,19 +14,19 @@ import asyncio
 import logging
 import re
 from functools import cache, lru_cache
-from pathlib import Path
 from typing import Any, Literal
 
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.ai.collections import enabled_collections
+from app.ai.prompt_files import load_prompt, prompt_version
 from app.ai.state import ChatState
 from app.core.settings import get_settings
 
 log = logging.getLogger(__name__)
 
-PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+PROMPT_FILE = "router.md"
 ROUTER_TIMEOUT_SECONDS = 5
 CONTEXT_MESSAGES = 4
 NONE = "none"
@@ -97,6 +97,7 @@ async def route(state: ChatState) -> ChatState:
             "medical": result.medical,
         },
         "collection": collection,
+        "prompt_versions": {"route": prompt_version(PROMPT_FILE)},
     }
     if result.medical:
         update["referral"] = {"kind": "medical", "urgent": False}
@@ -122,7 +123,9 @@ async def classify_route(question: str, history: list[dict], language: str) -> t
     return _fake_route(question), False
 
 
-# DEVELOPMENT / FALLBACK ONLY. Lower-case substrings per collection slug (only enabled ones are used).
+# DEVELOPMENT / FALLBACK ONLY. Lower-case keywords per collection slug (only enabled ones are used).
+# A keyword matches at the START of a word, so Armenian endings still match (դպրոց -> դպրոցում) but a word
+# that only contains it does not (նախադպրոցական is not "school", "will" is not "ill", "reason" is not "son").
 FAKE_KEYWORDS: dict[str, tuple[str, ...]] = {
     "school": (
         "school", "homework", "teacher", "classmate", "exam", "grade", "bully", "lesson",
@@ -130,7 +133,9 @@ FAKE_KEYWORDS: dict[str, tuple[str, ...]] = {
     ),
     "parenting": (
         "sleep", "tantrum", "feeding", "breastfeed", "potty", "toddler", "teenager", "sibling", "discipline",
+        "preschool", "kindergarten", "screen time",
         "քուն", "քնել", "քնի", "կերակր", "կրծք", "քմահաճ", "դեռահաս", "եղբայր", "քույր", "պատիժ", "կծում",
+        "նախադպրոց", "մանկապարտեզ", "էկրան", "պոռթկ", "զայրույթ",
     ),
     "faith": ("prayer", "church", "baptism", "communion", "աղոթ", "եկեղեց", "մկրտ", "հաղորդ"),
 }  # fmt: skip
@@ -158,6 +163,16 @@ def _normalize(text: str) -> str:
     return re.sub(r"[^\w\s]", " ", text)
 
 
+@cache
+def _word_start(keyword: str) -> re.Pattern[str]:
+    return re.compile(r"(?<!\w)" + re.escape(keyword))
+
+
+def _has_word(text: str, keyword: str) -> bool:
+    """`keyword` at the start of a word in `text` (endings allowed, prefixes not)."""
+    return _word_start(keyword).search(text) is not None
+
+
 def _fake_route(question: str) -> RouteResult:
     text = _normalize(question)
     words = text.split()
@@ -169,16 +184,16 @@ def _fake_route(question: str) -> RouteResult:
             intent="small_talk", collection=NONE, confidence=0.9, topic="small talk", medical=False
         )
 
-    medical = any(w in text for w in MEDICAL_WORDS)
+    medical = any(_has_word(text, w) for w in MEDICAL_WORDS)
     best, best_hits, topic = NONE, 0, "general"
     for collection in enabled_collections():  # file order breaks ties
-        hits = [w for w in FAKE_KEYWORDS.get(collection.slug, ()) if w in text]
+        hits = [w for w in FAKE_KEYWORDS.get(collection.slug, ()) if _has_word(text, w)]
         if len(hits) > best_hits:
             best, best_hits, topic = collection.slug, len(hits), hits[0]
     if best != NONE:
         return RouteResult(intent="question", collection=best, confidence=0.9, topic=topic, medical=medical)
 
-    has_child = any(w in text for w in CHILD_WORDS)
+    has_child = any(_has_word(text, w) for w in CHILD_WORDS)
     if len(words) <= 2:  # "Երեխաս...", "help": nothing to search for yet
         return RouteResult(intent="unclear", collection=NONE, confidence=0.7, topic="unclear", medical=False)
     if has_child and any(c.slug == "parenting" for c in enabled_collections()):
@@ -195,7 +210,7 @@ def _system_prompt() -> str:
     for c in enabled_collections():
         examples = "\n".join(f"  - {e}" for e in c.examples)
         blocks.append(f'### "{c.slug}" ({c.name_en})\n{c.description}\nExample questions:\n{examples}')
-    template = (PROMPTS_DIR / "router.md").read_text(encoding="utf-8")
+    template = load_prompt(PROMPT_FILE)
     return template.replace("{collections}", "\n\n".join(blocks))
 
 

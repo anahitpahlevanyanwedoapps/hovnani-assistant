@@ -64,3 +64,74 @@ async def user_client(client: AsyncClient) -> AsyncClient:
     """`client`, already signed in as anna@example.com."""
     await sign_up(client)
     return client
+
+
+# ---------- shared helpers for the validation / edge-case tests ----------
+
+
+async def send_message(
+    client: AsyncClient, content: str, conversation_id: str | None = None, language: object = "hy"
+):
+    """POST /api/chat/messages; returns the raw response."""
+    body: dict = {"content": content, "language": language}
+    if conversation_id:
+        body["conversationId"] = conversation_id
+    return await client.post("/api/chat/messages", json=body)
+
+
+async def count_rows(session_maker: async_sessionmaker[AsyncSession], model) -> int:
+    from sqlalchemy import func, select
+
+    async with session_maker() as s:
+        return (await s.execute(select(func.count()).select_from(model))).scalar_one()
+
+
+async def make_admin(session_maker: async_sessionmaker[AsyncSession], email: str) -> None:
+    from sqlalchemy import update
+
+    from app.models import User
+
+    async with session_maker() as s:
+        await s.execute(update(User).where(User.email == email).values(is_superuser=True))
+        await s.commit()
+
+
+async def run_graph(state: dict) -> tuple[list[str], dict]:
+    """Run the real graph once; return the visited node names (in order) and the final state."""
+    from app.ai.graph import graph
+
+    visited: list[str] = []
+    final: dict = {}
+    async for mode, chunk in graph.astream(state, stream_mode=["updates", "values"]):
+        if mode == "updates":
+            visited.extend(chunk.keys())
+        else:
+            final = chunk
+    return visited, final
+
+
+class FakeLLM:
+    """Stands in for the answer model: always replies `text` (or raises `error`). Records each call."""
+
+    def __init__(self, text: str = "", error: Exception | None = None) -> None:
+        self.text = text
+        self.error = error
+        self.calls = 0
+
+    async def ainvoke(self, messages):
+        from langchain_core.messages import AIMessage
+
+        self.calls += 1
+        if self.error:
+            raise self.error
+        return AIMessage(content=self.text)
+
+
+def forbid_answer_model(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make any call to the answer model fail the test."""
+    from app.ai.nodes import answer as answer_node
+
+    def no_llm():
+        raise AssertionError("the answer model must not be called on this path")
+
+    monkeypatch.setattr(answer_node, "get_llm", no_llm)

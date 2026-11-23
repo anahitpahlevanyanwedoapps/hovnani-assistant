@@ -8,16 +8,15 @@ markers that match no passage are removed from the text.
 """
 
 import re
-from functools import cache
-from pathlib import Path
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.ai.collections import get_collection
 from app.ai.llm import get_llm
+from app.ai.prompt_files import load_prompt, prompt_version
 from app.ai.state import ChatState, Citation, Passage
 
-PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+PROMPT_FILE = "system_hy.md"
 LANGUAGE_NAMES = {"hy": "Armenian (հայերեն)", "en": "English"}
 
 CITATION_RULES = """## Sources and citations
@@ -46,7 +45,11 @@ async def answer(state: ChatState) -> ChatState:
     response = await get_llm().ainvoke(messages)
 
     text, citations = extract_citations(response.text, passages)
-    update: ChatState = {"answer": text, "citations": citations}
+    update: ChatState = {
+        "answer": text,
+        "citations": citations,
+        "prompt_versions": {"answer": prompt_version(PROMPT_FILE)},
+    }
     # passages were there but none was cited: the sources didn't cover it -> suggest the specialist
     if passages and not citations and collection and collection.specialist_kind and not state.get("referral"):
         update["referral"] = {"kind": collection.specialist_kind, "urgent": False}
@@ -88,9 +91,8 @@ def _to_citation(p: Passage) -> Citation:
     )
 
 
-@cache
 def _base_prompt() -> str:
-    return (PROMPTS_DIR / "system_hy.md").read_text(encoding="utf-8")
+    return load_prompt(PROMPT_FILE)
 
 
 def _system_prompt(language: str, collection, has_passages: bool) -> str:
