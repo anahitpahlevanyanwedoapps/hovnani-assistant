@@ -1,8 +1,13 @@
 import type {
   Conversation,
+  FeedbackRequest,
+  FeedbackResponse,
   LoginRequest,
   Message,
   RegisterRequest,
+  ReviewItem,
+  ReviewPage,
+  ReviewQuery,
   SendMessageRequest,
   SendMessageResponse,
   User,
@@ -23,9 +28,18 @@ export interface ChatApi {
   getMessages(conversationId: string): Promise<Message[]>;
   deleteConversation(conversationId: string): Promise<void>;
   sendMessage(body: SendMessageRequest): Promise<SendMessageResponse>;
+  /** 👍 / 👎 on an assistant answer; sending again replaces the earlier rating */
+  sendFeedback(messageId: string, body: FeedbackRequest): Promise<FeedbackResponse>;
+}
+
+/** Superusers only (the backend answers 403 otherwise). Always the real backend. */
+export interface AdminApi {
+  listReview(query: ReviewQuery): Promise<ReviewPage>;
+  markReviewed(messageId: string, note?: string): Promise<ReviewItem>;
 }
 
 export interface Api {
   auth: AuthApi;
   chat: ChatApi;
+  admin: AdminApi;
 }

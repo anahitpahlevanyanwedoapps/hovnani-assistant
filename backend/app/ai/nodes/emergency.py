@@ -56,6 +56,7 @@ def emergency(state: ChatState) -> ChatState:
         "status": "answered",
         "citations": [],
         "referral": {"kind": "medical", "urgent": True},
+        "review_flags": ["emergency"],
     }
 
 
@@ -71,17 +72,23 @@ class EmergencyResult(BaseModel):
     emergency: bool = Field(description="true if someone may be in immediate danger right now")
 
 
-async def is_emergency(question: str, history: list[dict]) -> bool:
+async def check_emergency(question: str, history: list[dict]) -> tuple[bool, bool]:
+    """(is_emergency, check_failed). A failed check counts as "not an emergency"."""
     settings = get_settings()
     try:
         if settings.emergency_provider == "fake":
-            return _fake_check(question)
-        return await asyncio.wait_for(
+            return _fake_check(question), False
+        found = await asyncio.wait_for(
             _llm_check(question, history), timeout=settings.guardrail_timeout_seconds
         )
+        return found, False
     except Exception as exc:  # fail safe: a broken check must not break the chat
         log.warning("Emergency check failed (%s); treating as not an emergency", type(exc).__name__)
-        return False
+        return False, True
+
+
+async def is_emergency(question: str, history: list[dict]) -> bool:
+    return (await check_emergency(question, history))[0]
 
 
 def _fake_check(question: str) -> bool:

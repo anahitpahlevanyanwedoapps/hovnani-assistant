@@ -11,6 +11,13 @@ export function ProtectedRoute() {
   return <Outlet />;
 }
 
+/** Only for superusers (nest inside ProtectedRoute). Others see the chat; the backend enforces it anyway (403). */
+export function AdminRoute() {
+  const { user } = useAuth();
+  if (!user?.isSuperuser) return <Navigate to="/chat" replace />;
+  return <Outlet />;
+}
+
 /** Login/register pages — signed-in users are sent back where they wanted to go (or the chat). */
 export function GuestRoute() {
   const { status } = useAuth();

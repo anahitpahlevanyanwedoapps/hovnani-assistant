@@ -64,6 +64,80 @@ export interface Message {
   citations?: Citation[];
   referral?: Referral | null;
   status?: AnswerStatus;
+  /** assistant messages only: the signed-in user's own rating */
+  feedback?: Rating | null;
+}
+
+// ---------- Feedback ----------
+
+export type Rating = 'up' | 'down';
+
+/** POST /api/messages/{id}/feedback */
+export interface FeedbackRequest {
+  rating: Rating;
+  /** optional, at most 500 characters */
+  comment?: string;
+}
+
+export interface FeedbackResponse {
+  messageId: string;
+  rating: Rating;
+  comment: string | null;
+  createdAt: string;
+}
+
+// ---------- Admin review (superusers only) ----------
+
+/** Why an answer may need a human look (backend app/ai/state.py ReviewFlag). */
+export const REVIEW_FLAGS = [
+  'guardrail_error',
+  'emergency_check_error',
+  'router_fallback',
+  'router_low_confidence',
+  'retrieval_error',
+  'retrieval_weak',
+  'no_citations',
+  'language_mismatch',
+  'output_blocked',
+  'output_guardrail_error',
+  'emergency',
+  'not_covered',
+] as const;
+export type ReviewFlag = (typeof REVIEW_FLAGS)[number];
+/** `flag` filter values: a review flag, or answers rated 👎 */
+export type ReviewFlagFilter = ReviewFlag | 'feedback_down';
+export type ReviewStatus = 'open' | 'reviewed';
+
+export interface ReviewItem {
+  id: string;
+  conversationId: string;
+  userId: string;
+  createdAt: string;
+  question: string | null;
+  answer: string;
+  status: AnswerStatus | null;
+  collection: string | null;
+  citations: Citation[];
+  referral: Referral | null;
+  flags: string[];
+  needsReview: boolean;
+  reviewedAt: string | null;
+  reviewedBy: string | null;
+  reviewNote: string | null;
+  feedback: { rating: Rating; comment: string | null; createdAt: string } | null;
+}
+
+export interface ReviewPage {
+  items: ReviewItem[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
+export interface ReviewQuery {
+  status: ReviewStatus;
+  flag?: ReviewFlagFilter;
+  page: number;
 }
 
 export interface Conversation {

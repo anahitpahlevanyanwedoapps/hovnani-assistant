@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Avatar, Box, Divider, IconButton, ListItemIcon, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import Logout from '@mui/icons-material/Logout';
+import RateReviewOutlined from '@mui/icons-material/RateReviewOutlined';
+import { Link as RouterLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { useAuth } from '@/auth/useAuth';
 
@@ -43,6 +45,14 @@ export function UserMenu() {
           </Typography>
         </Box>
         <Divider />
+        {user.isSuperuser && (
+          <MenuItem component={RouterLink} to="/admin/review" onClick={() => setAnchor(null)}>
+            <ListItemIcon>
+              <RateReviewOutlined fontSize="small" />
+            </ListItemIcon>
+            {t('review.link')}
+          </MenuItem>
+        )}
         <MenuItem
           onClick={() => {
             setAnchor(null);

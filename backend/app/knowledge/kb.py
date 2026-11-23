@@ -10,6 +10,7 @@ Credentials: the default AWS chain. IAM: bedrock:Retrieve on the knowledge base.
 
 import asyncio
 import logging
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import PurePosixPath
 from typing import Any
@@ -25,8 +26,19 @@ PAGE_KEY = "x-amz-bedrock-kb-document-page-number"
 CHUNK_ID_KEY = "x-amz-bedrock-kb-chunk-id"
 
 
+@dataclass(frozen=True)
+class SearchResult:
+    passages: list[Passage]  # kept passages (score >= RETRIEVE_MIN_SCORE), best first
+    failed: bool = False  # the search itself failed (AWS error / timeout)
+
+
 async def search(question: str, collection: str, k: int) -> list[Passage]:
     """Top-k passages of `collection` for the question, best first, without those below RETRIEVE_MIN_SCORE."""
+    return (await search_kb(question, collection, k)).passages
+
+
+async def search_kb(question: str, collection: str, k: int) -> SearchResult:
+    """Like search(), but also says whether the search failed (errors are logged, never raised)."""
     settings = get_settings()
     try:
         if settings.knowledge_provider == "fake":
@@ -45,7 +57,7 @@ async def search(question: str, collection: str, k: int) -> list[Passage]:
             )
         else:
             log.warning("Knowledge Base search failed (%s %s); no passages", type(exc).__name__, code)
-        return []
+        return SearchResult(passages=[], failed=True)
 
     kept = [p for p in found if p["score"] >= settings.retrieve_min_score]
     log.info(
@@ -55,7 +67,7 @@ async def search(question: str, collection: str, k: int) -> list[Passage]:
         len(kept),
         max((p["score"] for p in found), default=0.0),
     )
-    return kept
+    return SearchResult(passages=kept)
 
 
 # ---------- Bedrock ----------

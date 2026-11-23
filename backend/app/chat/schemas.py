@@ -30,6 +30,8 @@ class MessageOut(CamelModel):
     status: Literal["answered", "refused", "blocked"] | None = None
     citations: list[dict] | None = None
     referral: dict | None = None
+    # assistant only: the signed-in user's own rating of this answer
+    feedback: Literal["up", "down"] | None = None
 
 
 class SendMessageIn(CamelModel):

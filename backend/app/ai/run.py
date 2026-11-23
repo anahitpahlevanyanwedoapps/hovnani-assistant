@@ -32,6 +32,7 @@ def summary(final: dict) -> dict:
         ],
         "citations": final.get("citations"),
         "referral": final.get("referral"),
+        "review_flags": final.get("review_flags") or [],
     }
 
 

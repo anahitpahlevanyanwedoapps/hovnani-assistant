@@ -9,6 +9,7 @@ import { realApi } from './realApi';
 export const api: Api = {
   auth: realApi.auth,
   chat: __USE_MOCK_CHAT__ ? (await import('./mock/mockChatApi')).mockChatApi : realApi.chat,
+  admin: realApi.admin,
 };
 
 export * from './types';

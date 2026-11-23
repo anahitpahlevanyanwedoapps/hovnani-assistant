@@ -10,6 +10,7 @@
    - language: for "hy" at least 30% of the letters should be Armenian; for "en" at least 30% Latin
    - sources: passages were used but nothing was cited
 An existing referral (from route / answer) is only replaced when the guardrail blocked.
+Review flags: output_blocked, output_guardrail_error, language_mismatch, no_citations.
 
 TODO: one retry asking for the right language when the language check fails.
 TODO: when chat streaming (SSE) is added, this check must run on the FULL answer before it is saved
@@ -35,15 +36,23 @@ async def output_check(state: ChatState) -> ChatState:
     language = "en" if state.get("language") == "en" else "hy"
     update: ChatState = {"status": "answered"}
 
+    flags: list[str] = []
+
     try:
         check = await apply_guardrail(answer, "OUTPUT")
     except Exception as exc:
         log.warning("Output guardrail failed (%s); keeping the answer", type(exc).__name__)
         check = None
+        flags.append("output_guardrail_error")
 
     if check is not None and check.blocked:
         log.info("output_check: blocked reason=%s filters=%s", check.reason, check.filters)
-        blocked: ChatState = {"answer": FALLBACK[language], "status": "refused", "citations": []}
+        blocked: ChatState = {
+            "answer": FALLBACK[language],
+            "status": "refused",
+            "citations": [],
+            "review_flags": ["output_blocked"],
+        }
         if check.reason == "denied_topic":
             blocked["referral"] = {"kind": "medical", "urgent": False}
         return blocked
@@ -56,8 +65,12 @@ async def output_check(state: ChatState) -> ChatState:
     share = language_share(answer, language)
     if share is not None and share < MIN_LANGUAGE_SHARE:
         log.warning("output_check: answer may not be in %s (%.0f%% of letters)", language, share * 100)
+        flags.append("language_mismatch")
     if state.get("passages") and not state.get("citations"):
         log.warning("output_check: %d passages were given but the answer cites none", len(state["passages"]))
+        flags.append("no_citations")
+    if flags:
+        update["review_flags"] = flags
     return update
 
 

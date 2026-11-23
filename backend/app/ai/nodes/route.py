@@ -30,6 +30,8 @@ PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
 ROUTER_TIMEOUT_SECONDS = 5
 CONTEXT_MESSAGES = 4
 NONE = "none"
+# confidence below ROUTER_MIN_CONFIDENCE + this -> review flag "router_low_confidence"
+LOW_CONFIDENCE_MARGIN = 0.2
 
 Intent = Literal["question", "small_talk", "about", "unclear", "off_topic"]
 
@@ -67,9 +69,17 @@ async def route(state: ChatState) -> ChatState:
     `collection` is set only for a "question" with a collection at >= ROUTER_MIN_CONFIDENCE.
     Referral rule in code (not the model): a medical question -> non-urgent medical referral.
     """
-    result = await classify_route(state["question"], state.get("history", []), state.get("language", "hy"))
+    result, fell_back = await classify_route(
+        state["question"], state.get("history", []), state.get("language", "hy")
+    )
+    min_confidence = get_settings().router_min_confidence
     picked = result.collection if result.collection != NONE else None
-    collection = picked if result.confidence >= get_settings().router_min_confidence else None
+    collection = picked if result.confidence >= min_confidence else None
+    flags = []
+    if fell_back:
+        flags.append("router_fallback")
+    if result.confidence < round(min_confidence + LOW_CONFIDENCE_MARGIN, 6):  # round: 0.4 + 0.2 != 0.6
+        flags.append("router_low_confidence")
     log.info(
         "route: intent=%s collection=%s confidence=%.2f topic=%r medical=%s",
         result.intent,
@@ -90,21 +100,26 @@ async def route(state: ChatState) -> ChatState:
     }
     if result.medical:
         update["referral"] = {"kind": "medical", "urgent": False}
+    if flags:
+        update["review_flags"] = flags
     return update
 
 
 # ---------- the router ----------
 
 
-async def classify_route(question: str, history: list[dict], language: str) -> RouteResult:
+async def classify_route(question: str, history: list[dict], language: str) -> tuple[RouteResult, bool]:
+    """(result, fell_back): fell_back = the LLM router failed and keyword routing was used instead."""
     if get_settings().router_provider == "llm":
         try:
-            return await asyncio.wait_for(
+            result = await asyncio.wait_for(
                 _llm_route(question, history, language), timeout=ROUTER_TIMEOUT_SECONDS
             )
+            return result, False
         except Exception as exc:
             log.warning("LLM router failed (%s); using keyword routing", type(exc).__name__)
-    return _fake_route(question)
+            return _fake_route(question), True
+    return _fake_route(question), False
 
 
 # DEVELOPMENT / FALLBACK ONLY. Lower-case substrings per collection slug (only enabled ones are used).

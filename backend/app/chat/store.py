@@ -6,7 +6,7 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import Conversation, Message
+from app.models import Conversation, Message, MessageFeedback
 
 HISTORY_LIMIT = 10
 TITLE_CHARS = 60
@@ -51,6 +51,20 @@ async def list_messages(session: AsyncSession, conversation_id: uuid.UUID) -> li
     return list(rows)
 
 
+async def my_ratings(
+    session: AsyncSession, user_id: uuid.UUID, message_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, str]:
+    """{message id: "up" | "down"} for the messages this user rated."""
+    if not message_ids:
+        return {}
+    rows = await session.execute(
+        select(MessageFeedback.message_id, MessageFeedback.rating).where(
+            MessageFeedback.user_id == user_id, MessageFeedback.message_id.in_(message_ids)
+        )
+    )
+    return {message_id: rating for message_id, rating in rows.all()}
+
+
 async def recent_history(session: AsyncSession, conversation_id: uuid.UUID) -> list[dict]:
     """The last HISTORY_LIMIT saved messages, oldest first, as {"role", "content"} for the graph.
 
@@ -84,6 +98,8 @@ def add_message(
 
 
 async def delete_conversation(session: AsyncSession, conversation: Conversation) -> None:
-    # explicit message delete as well, so this works even if foreign keys were ever off
+    # explicit deletes as well, so this works even if foreign keys were ever off
+    message_ids = select(Message.id).where(Message.conversation_id == conversation.id)
+    await session.execute(delete(MessageFeedback).where(MessageFeedback.message_id.in_(message_ids)))
     await session.execute(delete(Message).where(Message.conversation_id == conversation.id))
     await session.delete(conversation)

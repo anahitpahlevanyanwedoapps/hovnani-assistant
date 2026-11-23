@@ -1,6 +1,14 @@
 import type { Api } from './client';
 import { api, publicRequest } from './http';
-import type { Conversation, Message, SendMessageResponse, User } from './types';
+import type {
+  Conversation,
+  FeedbackResponse,
+  Message,
+  ReviewItem,
+  ReviewPage,
+  SendMessageResponse,
+  User,
+} from './types';
 
 const enc = encodeURIComponent;
 
@@ -21,5 +29,11 @@ export const realApi: Api = {
     deleteConversation: (id) => api.delete(`/conversations/${enc(id)}`),
     // the answer can take up to 60 s on the server, longer than the default 30 s axios timeout
     sendMessage: (body) => api.post<SendMessageResponse>('/chat/messages', body, { timeout: 75_000 }),
+    sendFeedback: (id, body) => api.post<FeedbackResponse>(`/messages/${enc(id)}/feedback`, body),
+  },
+  admin: {
+    listReview: ({ status, flag, page }) =>
+      api.get<ReviewPage>('/admin/review', { params: { status, page, ...(flag ? { flag } : {}) } }),
+    markReviewed: (id, note) => api.post<ReviewItem>(`/admin/review/${enc(id)}`, note ? { note } : {}),
   },
 };

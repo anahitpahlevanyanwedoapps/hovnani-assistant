@@ -119,4 +119,16 @@ export const mockChatApi: ChatApi = {
 
     return { conversation: strip(conv), userMessage, assistantMessage };
   },
+
+  async sendFeedback(messageId, { rating, comment }) {
+    const user = await currentUser();
+    await delay(150);
+    const db = load();
+    const message = db.messages.find((m) => m.id === messageId);
+    const owned = message && db.conversations.some((c) => c.id === message.conversationId && c.userId === user.id);
+    if (!message || !owned) throw new ApiError(404, 'not_found');
+    message.feedback = rating;
+    save(db);
+    return { messageId, rating, comment: comment ?? null, createdAt: now() };
+  },
 };

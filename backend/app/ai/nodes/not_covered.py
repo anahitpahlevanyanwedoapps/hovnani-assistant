@@ -29,7 +29,12 @@ def not_covered(state: ChatState) -> ChatState:
     if kind:
         text += " " + ASK_SPECIALIST[kind][language]
 
-    update: ChatState = {"answer": text, "status": "refused", "citations": []}
+    update: ChatState = {
+        "answer": text,
+        "status": "refused",
+        "citations": [],
+        "review_flags": ["not_covered"],
+    }
     if kind and not state.get("referral"):
         update["referral"] = {"kind": kind, "urgent": False}
     return update

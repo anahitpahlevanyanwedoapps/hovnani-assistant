@@ -7,6 +7,7 @@ import Check from '@mui/icons-material/Check';
 import { useTranslation } from 'react-i18next';
 import type { Citation, Message } from '@/api';
 import { LogoMark } from '@/components/common/Logo';
+import { FeedbackButtons } from './FeedbackButtons';
 
 /** Only allow http(s) links from the backend — never javascript:, data:, etc. */
 function safeUrl(url: string | null | undefined): string | null {
@@ -19,7 +20,7 @@ function safeUrl(url: string | null | undefined): string | null {
   }
 }
 
-function CitationChip({ c }: { c: Citation }) {
+export function CitationChip({ c }: { c: Citation }) {
   const { t } = useTranslation();
   const url = safeUrl(c.url);
   const label = c.page ? `${c.sourceTitle} · ${t('chat.page', { page: c.page })}` : c.sourceTitle;
@@ -131,6 +132,7 @@ export function AssistantBubble({ message }: AssistantProps) {
               {copied ? <Check fontSize="small" /> : <ContentCopy fontSize="small" />}
             </IconButton>
           </Tooltip>
+          <FeedbackButtons message={message} />
         </Stack>
       </Box>
     </Stack>

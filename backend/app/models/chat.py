@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi_users_db_sqlalchemy.generics import GUID, TIMESTAMPAware
-from sqlalchemy import JSON, ForeignKey, String, Text
+from sqlalchemy import JSON, Boolean, ForeignKey, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -53,5 +53,20 @@ class Message(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMPAware(timezone=True), nullable=False, default=_now, index=True
     )
+
+    # --- review (assistant only; never shown to normal users) ---
+    # collection the router picked (None = no collection), for the review page
+    collection: Mapped[str | None] = mapped_column(String(40))
+    # ReviewFlag values from the graph (app/ai/state.py)
+    review_flags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
+    # true when a flag other than "not_covered" is set, or the user rated the answer "down"
+    needs_review: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, default=False, server_default=false(), index=True
+    )
+    reviewed_at: Mapped[datetime | None] = mapped_column(TIMESTAMPAware(timezone=True))
+    reviewed_by: Mapped[uuid.UUID | None] = mapped_column(
+        GUID, ForeignKey("user.id", ondelete="SET NULL", name="fk_message_reviewed_by_user")
+    )
+    review_note: Mapped[str | None] = mapped_column(Text)
 
     conversation: Mapped[Conversation] = relationship(back_populates="messages")

@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, type Conversation, type Message, type SendMessageResponse } from '@/api';
+import { api, type Conversation, type FeedbackRequest, type Message, type SendMessageResponse } from '@/api';
 
 export const chatKeys = {
   conversations: ['conversations'] as const,
@@ -34,6 +34,20 @@ export function useSendMessage() {
         conversation,
         ...prev.filter((c) => c.id !== conversation.id),
       ]);
+    },
+  });
+}
+
+/** 👍 / 👎 on an answer; the rating is written into the cached message right away. */
+export function useSendFeedback(conversationId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ messageId, ...body }: { messageId: string } & FeedbackRequest) =>
+      api.chat.sendFeedback(messageId, body),
+    onSuccess: (res) => {
+      qc.setQueryData<Message[]>(chatKeys.messages(conversationId), (prev = []) =>
+        prev.map((m) => (m.id === res.messageId ? { ...m, feedback: res.rating } : m)),
+      );
     },
   });
 }

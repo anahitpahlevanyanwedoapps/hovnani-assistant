@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.ai.graph import graph
+from app.ai.state import needs_review
 from app.auth.backend import current_active_user
 from app.chat import store
 from app.chat.schemas import ConversationOut, MessageOut, SendMessageIn, SendMessageOut
@@ -42,7 +43,9 @@ async def list_messages(
     """All messages of one conversation, oldest first. 404 if it isn't the user's."""
     if await store.get_owned_conversation(session, user.id, conversation_id) is None:
         raise _not_found()
-    return await store.list_messages(session, conversation_id)
+    messages = await store.list_messages(session, conversation_id)
+    ratings = await store.my_ratings(session, user.id, [m.id for m in messages if m.role == "assistant"])
+    return [MessageOut.model_validate(m).model_copy(update={"feedback": ratings.get(m.id)}) for m in messages]
 
 
 @router.delete("/conversations/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)
@@ -116,6 +119,7 @@ async def send_message(
         conversation = await store.get_owned_conversation(session, user.id, conversation.id)
         if conversation is None:  # deleted in another tab while the model was answering
             raise _not_found()
+        flags = list(dict.fromkeys(result.get("review_flags") or []))  # deduplicated, order kept
         assistant_message = store.add_message(
             session,
             conversation,
@@ -124,8 +128,13 @@ async def send_message(
             status=result.get("status") or "answered",
             citations=result.get("citations") or [],
             referral=result.get("referral"),
+            collection=result.get("collection"),
+            review_flags=flags,
+            needs_review=needs_review(flags),
         )
         await session.commit()
+    if flags:
+        log.info("Answer saved with review flags %s", flags)
 
     return SendMessageOut(
         conversation=ConversationOut.model_validate(conversation),

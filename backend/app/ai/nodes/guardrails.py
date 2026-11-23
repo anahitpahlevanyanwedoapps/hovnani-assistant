@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from typing import Any, Literal
 
-from app.ai.nodes.emergency import is_emergency
+from app.ai.nodes.emergency import check_emergency
 from app.ai.state import ChatState, GuardReason, make_guard
 from app.core.settings import get_settings
 
@@ -39,27 +39,31 @@ async def guardrails(state: ChatState) -> ChatState:
     if not question or len(question) > MAX_QUESTION_CHARS:
         return _decide(make_guard("block", "invalid_input"), status="blocked")
 
-    if await is_emergency(question, state.get("history", [])):
-        return _decide(make_guard("emergency", "emergency"))
+    emergency, check_failed = await check_emergency(question, state.get("history", []))
+    flags = ["emergency_check_error"] if check_failed else []
+    if emergency:
+        return _decide(make_guard("emergency", "emergency"), flags=flags)
 
     try:
         check = await apply_guardrail(question, "INPUT")
     except Exception as exc:
         log.warning("Input guardrail failed (%s); allowing the question (fail-open)", type(exc).__name__)
-        return _decide(make_guard("allow", "guardrail_error"))
+        return _decide(make_guard("allow", "guardrail_error"), flags=[*flags, "guardrail_error"])
 
     if check.blocked:
-        return _decide(make_guard("block", check.reason, check.filters), status="blocked")
-    return _decide(make_guard("allow", "none", check.filters))
+        return _decide(make_guard("block", check.reason, check.filters), status="blocked", flags=flags)
+    return _decide(make_guard("allow", "none", check.filters), flags=flags)
 
 
-def _decide(guard: dict, status: str | None = None) -> ChatState:
+def _decide(guard: dict, status: str | None = None, flags: list[str] | None = None) -> ChatState:
     log.info(
         "guardrails: decision=%s reason=%s filters=%s", guard["decision"], guard["reason"], guard["filters"]
     )
     update: ChatState = {"guard": guard}
     if status:
         update["status"] = status  # type: ignore[typeddict-item]
+    if flags:
+        update["review_flags"] = flags
     return update
 
 

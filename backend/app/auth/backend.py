@@ -50,3 +50,5 @@ fastapi_users = FastAPIUsers[User, uuid.UUID](get_user_manager, [auth_backend])
 
 # Use as a dependency in any protected route: `user: User = Depends(current_active_user)`
 current_active_user = fastapi_users.current_user(active=True)
+# Admin routes: 401 without a session, 403 for a signed-in user who isn't a superuser
+current_superuser = fastapi_users.current_user(active=True, superuser=True)
