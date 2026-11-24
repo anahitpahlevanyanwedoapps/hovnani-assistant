@@ -1,0 +1,41 @@
+# Hovnani Assistant: two containers.
+#   frontend (nginx, http://localhost:8080) serves the app and proxies /api/ to backend (FastAPI + SQLite).
+#
+# Local:            docker compose up -d --build
+# Local + Bedrock:  docker compose -f docker-compose.yml -f docker-compose.local-aws.yml up -d --build
+# EC2 (HTTP :80):   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+# EC2 + HTTPS later: add -f docker-compose.https.yml (Caddy)
+# See docs/deploy-aws.md.
+
+name: assistant
+
+services:
+  backend:
+    build: ./backend
+    image: hovnani-assistant-backend
+    env_file: backend/.env
+    # no published port: only the frontend container reaches it (http://backend:8000)
+    expose:
+      - "8000"
+    volumes:
+      - ./backend/data:/app/data
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=4).status == 200 else 1)"
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      start_interval: 2s
+      retries: 3
+
+  frontend:
+    build: ./frontend
+    image: hovnani-assistant-frontend
+    ports:
+      - "8080:80"
+    depends_on:
+      backend:
+        condition: service_healthy

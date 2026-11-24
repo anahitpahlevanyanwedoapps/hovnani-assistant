@@ -21,6 +21,10 @@ assistant/
 | [docs/api-contract.md](docs/api-contract.md) | the HTTP API between frontend and backend |
 | [docs/knowledge-contract.md](docs/knowledge-contract.md) | rules for apps that write to the Knowledge Base |
 | [backend/README.md](backend/README.md) | backend setup, AI graph, settings, guardrails, evaluation |
+| [docs/deploy-aws.md](docs/deploy-aws.md) | Docker images, running with Docker Compose locally, step-by-step deployment on one AWS EC2 instance (plain HTTP for now, HTTPS later; backups, updates, rollback) |
+
+Run everything with Docker (repo root): `docker compose up -d --build` → http://localhost:8080. To use real Bedrock
+from your machine add `-f docker-compose.local-aws.yml` (see [docs/deploy-aws.md](docs/deploy-aws.md)).
 
 Validation commands (in `backend/`): `uv run pytest` (tests, never call AWS) ·
 `uv run python eval/run_eval.py` (evaluation with the configured providers) ·

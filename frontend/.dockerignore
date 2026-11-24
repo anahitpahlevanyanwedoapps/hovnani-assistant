@@ -1,0 +1,16 @@
+.git
+node_modules
+dist
+.env
+.env*
+*.local
+*.tsbuildinfo
+.vscode
+__pycache__
+.pytest_cache
+.ruff_cache
+.langgraph_api
+data
+tests
+Dockerfile
+.dockerignore

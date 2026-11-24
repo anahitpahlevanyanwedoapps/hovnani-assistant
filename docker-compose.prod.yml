@@ -1,0 +1,26 @@
+# EC2 override, plain HTTP for now: the frontend (nginx) is published on port 80 of the instance.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#
+# Traffic is NOT encrypted: test accounts only. HTTPS is one more override, docker-compose.https.yml
+# (Caddy + Let's Encrypt), see "Adding HTTPS later" in docs/deploy-aws.md.
+# AWS credentials come from the EC2 instance role, never from a file or AWS_PROFILE.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  backend:
+    # still not published: only the frontend container reaches it
+    restart: unless-stopped
+    logging: *logging
+
+  frontend:
+    # replaces the local 8080:80
+    ports: !override
+      - "80:80"
+    restart: unless-stopped
+    logging: *logging

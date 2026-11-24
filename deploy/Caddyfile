@@ -1,0 +1,11 @@
+# HTTPS for the Assistant (docker-compose.prod.yml). DOMAIN and ACME_EMAIL come from the root .env.
+# Caddy gets and renews the certificate by itself (needs ports 80 and 443 open and the DNS A record in place),
+# redirects http to https, and sets X-Forwarded-For / X-Forwarded-Proto for nginx and the backend.
+{
+	email {$ACME_EMAIL}
+}
+
+{$DOMAIN} {
+	encode gzip
+	reverse_proxy frontend:80
+}

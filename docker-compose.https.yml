@@ -1,0 +1,38 @@
+# NOT ACTIVE YET. Later HTTPS step: Caddy (automatic Let's Encrypt certificates) in front of the frontend.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.https.yml up -d --build
+#
+# Needs: DOMAIN and ACME_EMAIL in the root .env, a DNS A record DOMAIN -> the Elastic IP, ports 80 and 443 open,
+# and COOKIE_SECURE=true in backend/.env. Steps: "Adding HTTPS later" in docs/deploy-aws.md.
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  frontend:
+    # no longer published: only Caddy reaches it
+    ports: !reset []
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMAIN: ${DOMAIN:?Set DOMAIN in the root .env}
+      ACME_EMAIL: ${ACME_EMAIL:?Set ACME_EMAIL in the root .env}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data # certificates and ACME account: keep them across restarts
+      - caddy_config:/config
+    depends_on:
+      - frontend
+    logging: *logging
+
+volumes:
+  caddy_data:
+  caddy_config:

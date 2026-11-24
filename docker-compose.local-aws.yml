@@ -1,0 +1,18 @@
+# LOCAL ONLY: lets the backend container use your AWS CLI profile, so local Docker can reach Bedrock.
+# NEVER use this file on the server: EC2 gets credentials from its instance role.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.local-aws.yml up -d --build
+#
+# AWS_PROFILE must be set in your shell or in the root .env (compose reads that file; backend/.env is not
+# used for this). It is the profile name from ~/.aws/config, e.g. the one your local backend/.env uses.
+# ~/.aws is mounted read-only: static keys and an already-logged-in SSO profile work. If SSO has expired,
+# run `aws sso login --profile <name>` on the host and restart the backend.
+
+services:
+  backend:
+    volumes:
+      - ~/.aws:/home/app/.aws:ro
+    environment:
+      AWS_PROFILE: ${AWS_PROFILE:?Set AWS_PROFILE in your shell or in the root .env (local Docker only)}
+      AWS_CONFIG_FILE: /home/app/.aws/config
+      AWS_SHARED_CREDENTIALS_FILE: /home/app/.aws/credentials

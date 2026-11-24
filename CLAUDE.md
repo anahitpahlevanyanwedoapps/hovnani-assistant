@@ -86,9 +86,27 @@ Not part of the auth task. Apply them when the chat backend is built:
 - Frontend: disable the input while streaming. On an error event, show the existing retry alert and put the user's
   text back in the input.
 
+## Docker and AWS deployment
+- **Any Docker, deploy or server task follows the `deploy-aws` skill** (`.claude/skills/deploy-aws/SKILL.md`); the
+  full guide is `docs/deploy-aws.md`. Local: `docker compose up -d --build` (http://localhost:8080). Server (EC2):
+  `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build` (plain HTTP on :80 for now, test
+  accounts only, `COOKIE_SECURE=false`; HTTPS later = add `-f docker-compose.https.yml`).
+- The server uses the EC2 instance role only (no `AWS_PROFILE` or keys); `docker-compose.local-aws.yml` is local only.
+- Never run commands on the server or change AWS resources without explicit approval; give the user the commands.
+
 ## Working style
 - For multi-step tasks, work one step at a time: after each step run the checks, list what to verify manually, and
   wait for confirmation before continuing.
 - Windows dev machine: shell commands may run in PowerShell 5.1 or Git Bash, so use the right syntax for each.
 - If Vite reports an unresolved `@/...` import while `npm run typecheck` passes, restart the dev server and delete
   `node_modules/.vite`. It's a stale cache, not a code problem.
+
+## AI prompts and evaluation
+- Prompt files live in `backend/app/ai/prompts/` and are versioned by their first line (`<!-- version: vN -->`).
+  **Any prompt change follows the `prompt-change` skill** (`.claude/skills/prompt-change/SKILL.md`): one change per
+  version, run the evaluation before/after, log the effect in `docs/prompt-changes.md`, revert if a safety case gets
+  worse. Never edit a prompt without bumping its version.
+- Evaluation: `cd backend && uv run python eval/run_eval.py --delay 5 --retries 3 --backoff 10` (real Bedrock per
+  `backend/.env`; cases in `backend/eval/cases.yaml`; results in `backend/eval/results/`). See `docs/validation.md`.
+- Code changes to the AI flow (nodes, graph, retrieval) also get an eval run and a short "code change" entry in
+  `docs/prompt-changes.md`, so the numbers stay traceable.
