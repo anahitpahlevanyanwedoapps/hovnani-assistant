@@ -21,10 +21,14 @@ assistant/
 | [docs/api-contract.md](docs/api-contract.md) | the HTTP API between frontend and backend |
 | [docs/knowledge-contract.md](docs/knowledge-contract.md) | rules for apps that write to the Knowledge Base |
 | [backend/README.md](backend/README.md) | backend setup, AI graph, settings, guardrails, evaluation |
-| [docs/deploy-aws.md](docs/deploy-aws.md) | Docker images, running with Docker Compose locally, step-by-step deployment on one AWS EC2 instance (plain HTTP for now, HTTPS later; backups, updates, rollback) |
+| [docs/deploy-aws.md](docs/deploy-aws.md) | CI/CD and deployment: GitHub Actions → ECR → SSM → one EC2 instance (plain HTTP for now, HTTPS later), one-time AWS + GitHub setup, releases, rollback, settings in Parameter Store, backups, local Docker test |
 
 Run everything with Docker (repo root): `docker compose up -d --build` → http://localhost:8080. To use real Bedrock
 from your machine add `-f docker-compose.local-aws.yml` (see [docs/deploy-aws.md](docs/deploy-aws.md)).
+
+CI runs on every push to `main` and every pull request (`.github/workflows/ci.yml`). **Release** = push a version
+tag: `git tag v1.4.0 && git push origin v1.4.0` → checks, images to ECR, deployment to EC2
+(`.github/workflows/deploy.yml`). Rollback = run the Deploy workflow with the previous tag.
 
 Validation commands (in `backend/`): `uv run pytest` (tests, never call AWS) ·
 `uv run python eval/run_eval.py` (evaluation with the configured providers) ·

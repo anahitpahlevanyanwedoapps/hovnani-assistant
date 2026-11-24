@@ -1,44 +1,58 @@
-# Deploying on one AWS EC2 instance
+# Deploying on AWS (GitHub Actions → ECR → SSM → EC2)
 
-The whole Assistant runs on one small EC2 instance with Docker Compose. **For now it's plain HTTP on port 80**
-(no domain, no certificate); HTTPS is one more step later, see [Adding HTTPS later](#adding-https-later).
+The Assistant runs on one EC2 instance with Docker Compose. Nobody builds or edits files on the server: a
+**version tag** starts the pipeline, and the server only pulls released images.
 
 ```
-Internet ──80──▶ frontend (nginx: React app, /api/ proxy) ──▶ backend (FastAPI + SQLite)
-                                                                 │  instance role
-                                                                 ▼
-                                             Bedrock: model, guardrail, Knowledge Base (read-only)
+git push origin v1.4.0
+   │
+   ▼  GitHub Actions  .github/workflows/deploy.yml
+ test (same checks as CI) ─▶ build (OIDC → ECR: backend + frontend images, tags v1.4.0 and <commit sha>)
+                                      │
+                                      ▼  deploy  (environment "production", optional reviewer)
+                     SSM Run Command on the instance: refresh compose files + scripts, run deploy/deploy.sh v1.4.0
+                                      │
+                                      ▼  EC2  /opt/hovnani-assistant
+          backend.env ◀── Parameter Store /hovnani-assistant/prod/*      backup ─▶ S3
+          docker compose pull + up -d   ─▶ wait for /api/health (90 s)   ─▶ CURRENT_TAG
+
+Internet ──80──▶ frontend (nginx: React app, /api/ proxy) ──▶ backend (FastAPI + SQLite) ──instance role──▶ Bedrock
 ```
 
-> **Warning: plain HTTP is unencrypted.** Passwords, the session cookie and every chat message cross the internet
-> in clear text. Use **test accounts only**: no real users, no real family details, and never a password you use
-> anywhere else. Add HTTPS before anyone real signs up.
+> **Warning: the site is plain HTTP for now, so traffic is unencrypted.** Passwords, the session cookie and every
+> chat message cross the internet in clear text. Use **test accounts only**: no real users, no real family
+> details, never a password used anywhere else. Add HTTPS ([Adding HTTPS later](#adding-https-later)) before
+> anyone real signs up.
+
+No AWS keys exist anywhere: GitHub uses **OIDC** to assume a deploy role, and the instance uses its **instance
+role**. Settings and secrets live in **Parameter Store** and never pass through GitHub.
 
 | File | What |
 |---|---|
-| `backend/Dockerfile`, `backend/docker-entrypoint.sh` | Python 3.12 slim, deps from `uv.lock`, non-root uid 10001; on start runs `alembic upgrade head`, then uvicorn on :8000 |
-| `frontend/Dockerfile`, `frontend/nginx.conf` | Vite build served by nginx; `/api/` proxied to `backend:8000`, SPA fallback, cache + security headers |
-| `docker-compose.yml` | the two containers; the app on http://localhost:8080 (local) |
-| `docker-compose.local-aws.yml` | **local only**: mounts `~/.aws` read-only and passes `AWS_PROFILE`, so local Docker can reach Bedrock |
-| `docker-compose.prod.yml` | **server**: the frontend on port 80 (instead of 8080), backend unpublished, `restart: unless-stopped`, log rotation |
-| `docker-compose.https.yml` | **later HTTPS step, not active**: Caddy on 80/443 in front of the frontend |
-| `deploy/Caddyfile` | used by the HTTPS step: `{$DOMAIN}` → `frontend:80` |
-| `.env.example` (root) | optional now: `BACKUP_BUCKET`; `DOMAIN`, `ACME_EMAIL` only for the HTTPS step (read by compose, not by the app) |
-| `backend/.env.production.example` | every production app setting |
-| `deploy/iam-policy.json` | least-privilege policy for the instance role |
-| `deploy/backup-sqlite.sh` | nightly SQLite backup to S3 |
+| `.github/workflows/ci.yml` | on push to `main` and pull requests: backend (uv, ruff, pytest) + frontend (npm ci, lint, typecheck, build) |
+| `.github/workflows/deploy.yml` | on tag `v*.*.*`: test → build + push to ECR → deploy via SSM. Run by hand with a tag = rollback / redeploy |
+| `deploy/deploy.sh` | runs on the instance: `backend.env` from Parameter Store, backup, ECR pull, `up -d`, health check, `CURRENT_TAG`, image cleanup |
+| `deploy/bootstrap-ec2.sh` | once per instance: Docker, Compose plugin, AWS CLI, cron, `/opt/hovnani-assistant/{data,backups}`, swap |
+| `deploy/backup-sqlite.sh` | consistent SQLite backup on the instance, uploaded to S3 (before every deploy + nightly) |
+| `deploy/iam/` | IAM policies with placeholders, explained in `deploy/iam/README.md` |
+| `deploy/parameters.example.md` | the Parameter Store names, types and a CLI script to create them |
+| `docker-compose.yml` | local: builds from source, http://localhost:8080 |
+| `docker-compose.prod.yml` | server: ECR images `${ECR_REGISTRY}/…:${IMAGE_TAG}`, `/opt/hovnani-assistant/backend.env`, data in `/opt/hovnani-assistant/data`, port 80, restarts, log rotation |
+| `docker-compose.https.yml`, `deploy/Caddyfile` | later HTTPS step (Caddy), not active |
+| `docker-compose.local-aws.yml` | **local only**: your `~/.aws` profile for Bedrock |
 
-The SQLite database is `backend/data/assistant.db` on the host (mounted at `/app/data`). Everything else in the
-containers can be rebuilt from git.
+On the instance, `/opt/hovnani-assistant/` holds: `docker-compose*.yml` and `deploy/` (refreshed by every deploy),
+`backend.env` (written by every deploy, mode 600), `data/assistant.db` (the database), `backups/`, `CURRENT_TAG`,
+`deploy-history.log`, and optionally `.env` (backups bucket, later the HTTPS domain).
 
-## Try it locally first
+## Local test
 
-Needs Docker Desktop. Run these in the repo root.
+Run these in the repo root (needs Docker Desktop). Same images as production, built from source.
 
 ```bash
-docker compose build                                  # both images
-docker compose up -d                                  # fake providers or whatever backend/.env says
-# with real Bedrock from your machine (AWS_PROFILE in your shell or in the root .env):
+docker compose build
+docker compose up -d                                   # fake providers or whatever backend/.env says
+# with real Bedrock from your machine (AWS_PROFILE in your shell or in the root .env, e.g. default):
 docker compose -f docker-compose.yml -f docker-compose.local-aws.yml up -d --build
 docker compose exec backend python -m app.cli make-admin you@example.com   # after registering
 docker compose logs -f backend
@@ -46,235 +60,189 @@ docker compose down
 ```
 
 Open http://localhost:8080. Docker uses the same `backend/.env` and `backend/data/` as `uv run`, so stop the local
-uvicorn first: two processes writing the same SQLite file is asking for trouble. Locally `COOKIE_SECURE=false`
-must stay, because http://localhost isn't HTTPS.
+uvicorn first (two writers on one SQLite file). `COOKIE_SECURE=false` locally (http).
 
 **`AWS_PROFILE` must name a profile that really exists in `~/.aws/config`.** With `uv run`, an `AWS_PROFILE` line in
-`backend/.env` has no effect (the app's settings don't put it into the environment, so boto3 uses `[default]`).
-Docker's `env_file` *does* export it, and a profile that doesn't exist makes every Bedrock call fail with
-`ProfileNotFound` (the app then falls back: "not covered" answers). The local-aws file sets `AWS_PROFILE` from your
-shell / root `.env`, e.g. `AWS_PROFILE=default`.
+`backend/.env` has no effect (the settings don't export it, so boto3 uses `[default]`). Docker's `env_file` *does*
+export it, and a missing profile makes every Bedrock call fail with `ProfileNotFound` ("not covered" answers).
 
-## 1. AWS resources (once)
+## One-time setup in AWS
 
-Use the region the Knowledge Base and guardrail are in (`AWS_REGION`).
+Use one **deploy region** for ECR, Parameter Store and the instance (`vars.AWS_REGION`). Bedrock may be in another
+region (the `AWS_REGION` *setting*). Fill the placeholders in `deploy/iam/*.json` as `deploy/iam/README.md` says.
 
-1. **Backup bucket**: S3 → Create bucket, e.g. `<org>-assistant-backups`. It must be **separate from the knowledge
-   bucket** (the Assistant never writes to the knowledge bucket). Keep "Block all public access" on and leave the
-   default encryption on. Optional: a lifecycle rule that deletes `assistant/` objects after 90 days.
-2. **IAM policy**: IAM → Policies → Create → JSON → paste `deploy/iam-policy.json` and replace the placeholders:
+1. **ECR repositories**: ECR → Create repository, twice: `hovnani-assistant-backend` and
+   `hovnani-assistant-frontend`. Tag immutability **on** (a released tag can't be overwritten), scan on push on.
+   Lifecycle rule: expire untagged images after 7 days; keep the last 20 images tagged `v`.
+2. **Backup bucket**: S3 → Create bucket, e.g. `<org>-assistant-backups`, **separate from the knowledge bucket**.
+   Block all public access on, default encryption on. Optional lifecycle: delete `assistant/` after 90 days.
+3. **Parameter Store**: create every `/hovnani-assistant/prod/*` parameter, as in `deploy/parameters.example.md`
+   (`SECRET_KEY` as SecureString, `COOKIE_SECURE=false` while plain HTTP).
+4. **Instance role**: IAM → Policies → Create → JSON → `deploy/iam/instance-role-policy.json` (filled in) → name
+   `hovnani-assistant-instance`. IAM → Roles → Create → *AWS service / EC2* → attach that policy **and**
+   `AmazonSSMManagedInstanceCore` → name `hovnani-assistant-ec2`.
+5. **Bedrock model access**: the model is enabled in the Bedrock region (and the regions a `us.`/`eu.` profile
+   routes to).
+6. **Security group** `hovnani-assistant-web`: inbound **TCP 80** from `0.0.0.0/0` (and `::/0`) **only**. No 443
+   until HTTPS, **no 22** (Session Manager and SSM Run Command don't need it). Outbound: all.
+7. **EC2 instance**:
+   - **New instance**: Amazon Linux 2023, `t3.small` (x86; GitHub var `TARGET_PLATFORM=linux/amd64`) or
+     `t4g.small` (ARM; `TARGET_PLATFORM=linux/arm64`), no key pair, security group above, **20–30 GB gp3**,
+     IAM instance profile `hovnani-assistant-ec2`, Metadata: IMDSv2 required, **hop limit 2** (containers need
+     it to get the role's credentials). Advanced → **User data**: paste `deploy/bootstrap-ec2.sh`.
+   - **The existing instance**: Actions → Security → Modify IAM role → `hovnani-assistant-ec2`; Actions → Instance
+     settings → Modify instance metadata options → IMDSv2 required, hop limit 2; swap its security group for the
+     one above. Then Connect → **Session Manager**, `sudo -i`, create `/root/bootstrap-ec2.sh` with the contents of
+     `deploy/bootstrap-ec2.sh` (e.g. `cat > /root/bootstrap-ec2.sh`, paste, Ctrl-D) and run `bash /root/bootstrap-ec2.sh`.
+     If it still has the old manual setup, see [Moving from the manual setup](#moving-from-the-manual-setup).
+   - **Elastic IP**: allocate and associate. The app will be at `http://<Elastic IP>`.
+   - Check in Systems Manager → Fleet Manager that the instance is **Online** (the SSM agent is connected).
+8. **GitHub OIDC provider** (once per account): IAM → Identity providers → Add → OpenID Connect → URL
+   `https://token.actions.githubusercontent.com`, audience `sts.amazonaws.com`.
+9. **Deploy role**: IAM → Roles → Create → *Custom trust policy* → `deploy/iam/github-deploy-role-trust.json`
+   (filled in: account id, `<GITHUB_OWNER>/<GITHUB_REPO>`) → add an inline policy from
+   `deploy/iam/github-deploy-role-policy.json` (filled in) → name `hovnani-assistant-github-deploy`. Copy its ARN.
+10. **Backups cron** (in Session Manager, as root, once): create `/opt/hovnani-assistant/.env` with
+    `BACKUP_BUCKET=<bucket>` (mode 600), and `crontab -e`:
+    ```
+    15 3 * * * bash /opt/hovnani-assistant/deploy/backup-sqlite.sh >> /var/log/assistant-backup.log 2>&1
+    ```
+    The script arrives with the first deployment.
+11. **Budget alert**: Billing → Budgets → monthly cost budget with email alerts (50 / 80 / 100 %).
 
-   | Placeholder | Value |
+## One-time setup in GitHub
+
+1. **Repository variables** (Settings → Secrets and variables → Actions → *Variables*; ids aren't secrets, and
+   there are **no** secrets to add):
+
+   | Variable | Value |
    |---|---|
-   | `<REGION>`, `<ACCOUNT_ID>` | the region and the 12-digit account id |
-   | `<INFERENCE_PROFILE_ID>` | `BEDROCK_MODEL_ID`, e.g. `us.anthropic.claude-haiku-4-5-…-v1:0`. If `ROUTER_MODEL_ID` / `EMERGENCY_MODEL_ID` use other ids, add their ARNs to the same list |
-   | `<FOUNDATION_MODEL_ID>` | the same id without the `us.` / `eu.` prefix, e.g. `anthropic.claude-haiku-4-5-…-v1:0` |
-   | `<GUARDRAIL_ID>` | `BEDROCK_GUARDRAIL_ID` |
-   | `<KNOWLEDGE_BASE_ID>` | `BEDROCK_KB_ID` |
-   | `<BACKUP_BUCKET>` | the bucket from step 1 |
+   | `AWS_DEPLOY_ROLE_ARN` | ARN of `hovnani-assistant-github-deploy` |
+   | `AWS_REGION` | the deploy region (ECR, Parameter Store, instance) |
+   | `EC2_INSTANCE_ID` | `i-…` |
+   | `TARGET_PLATFORM` | `linux/amd64` (t3) or `linux/arm64` (t4g); default `linux/amd64` |
 
-   What each statement allows (IAM JSON has no comments, so the `Sid` names say it too):
-   - **Invoke…ViaInferenceProfile**: `bedrock:InvokeModel` + `InvokeModelWithResponseStream` (the Converse and
-     ConverseStream APIs use these) on the cross-region inference profile the answer, router and emergency check use.
-   - **InvokeUnderlyingFoundationModel…**: a cross-region profile forwards the call to the model in one of several
-     regions, so the foundation model itself must be allowed in every region (`*`). Only that one model. If you use a
-     plain model id instead of a profile, keep only this statement and put the region in place of `*`.
-   - **ApplyTheAssistantGuardrail…**: `bedrock:ApplyGuardrail` on the one guardrail (question and answer checks).
-   - **ReadOnlyRetrieve…**: `bedrock:Retrieve` on the one Knowledge Base. No ingest, no `RetrieveAndGenerate`, no S3
-     access to the knowledge bucket.
-   - **UploadSqliteBackups…**: `s3:PutObject` under `assistant/` in the backup bucket only. The server can't list,
-     read or delete backups, so a compromised server can't wipe them.
-3. **IAM role**: IAM → Roles → Create → trusted entity *AWS service / EC2* → attach the policy above **and**
-   `AmazonSSMManagedInstanceCore` (for Session Manager). Name it e.g. `assistant-ec2`.
-4. **Bedrock model access**: Bedrock → Model access: the model is enabled in the region (and, for a `us.`/`eu.`
-   profile, in the regions it routes to).
-5. **Security group** `assistant-web`: inbound **TCP 80 from 0.0.0.0/0** (and `::/0` for IPv6) **only**.
-   **No 443** (nothing listens there until HTTPS is added) and **no 22**: you connect with SSM Session Manager.
-   Outbound: all (Bedrock, package updates). You can narrow port 80 to your office/home IP while testing.
+2. **Environment** `production` (Settings → Environments → New): optionally **Required reviewers** (a person
+   approves every deploy); **Deployment branches and tags** → *Selected*: tag `v*.*.*` and branch `main`
+   (a rollback is started from `main`).
+3. **Protect release tags**: Settings → Rules → Rulesets → New *tag* ruleset for `v*`: restrict creation,
+   update and deletion to maintainers. Whoever can push a `v*` tag can build a release.
+4. **Branch protection** for `main` (optional, recommended): require the CI checks to pass before merging.
 
-## 2. EC2 instance
-
-EC2 → Launch instance:
-
-| Setting | Value |
-|---|---|
-| AMI | **Amazon Linux 2023** |
-| Type | `t3.small` (x86) or `t4g.small` (ARM, cheaper). The images build for both |
-| Key pair | none (Session Manager) |
-| Network | the security group `assistant-web`, a public subnet |
-| Storage | **20–30 GB gp3** |
-| Advanced → IAM instance profile | `assistant-ec2` |
-| Advanced → Metadata | IMDSv2 **required**, **hop limit 2** (containers are one hop further away; with 1 the backend gets no credentials) |
-
-Then **Elastic IP**: EC2 → Elastic IPs → Allocate → Associate with the instance. The app will be at
-`http://<Elastic IP>`. No domain or DNS record is needed for now.
-
-Connect: EC2 → the instance → Connect → **Session Manager** (or `aws ssm start-session --target <instance-id>`).
-
-## 3. Install Docker and tools (once)
-
-In the Session Manager shell:
+## Release
 
 ```bash
-sudo -i                                     # everything below as root
-dnf update -y
-dnf install -y docker git sqlite cronie
-systemctl enable --now docker crond
-
-# Docker Compose and Buildx plugins (not packaged for Amazon Linux)
-ARCH=$(uname -m)   # x86_64 or aarch64
-mkdir -p /usr/local/lib/docker/cli-plugins
-curl -fsSL "https://github.com/docker/compose/releases/latest/download/docker-compose-linux-${ARCH}" \
-  -o /usr/local/lib/docker/cli-plugins/docker-compose
-BUILDX_ARCH=$([ "$ARCH" = aarch64 ] && echo arm64 || echo amd64)
-BUILDX_URL=$(curl -fsSL https://api.github.com/repos/docker/buildx/releases/latest \
-  | grep -o "https://[^\"]*linux-${BUILDX_ARCH}\"" | tr -d '"')
-curl -fsSL "$BUILDX_URL" -o /usr/local/lib/docker/cli-plugins/docker-buildx
-chmod +x /usr/local/lib/docker/cli-plugins/docker-*
-docker compose version && docker buildx version
-
-# 2 GB swap: the frontend build needs more memory than a small instance has free
-dd if=/dev/zero of=/swapfile bs=1M count=2048 && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
-echo '/swapfile none swap sw 0 0' >> /etc/fstab
+git checkout main && git pull
+git tag v1.4.0            # semantic version: vMAJOR.MINOR.PATCH
+git push origin v1.4.0
 ```
 
-The AWS CLI is already on Amazon Linux 2023. Check the role: `aws sts get-caller-identity` shows `assumed-role/assistant-ec2/…`.
+Actions → **Deploy** shows the run: checks → images → (approval) → deploy. The deploy step prints the server
+output (settings names, backup, pull, health) and fails if the instance isn't healthy within 90 s. Then open
+`http://<Elastic IP>` and check `curl -s http://<Elastic IP>/api/health` → `{"status":"ok"}`.
 
-## 4. Get the code
-
-Bitbucket: create a **read-only repository access token** (Repository settings → Access tokens, scope
-*Repositories: Read*), or an app password if that's what your workspace uses.
+First deployment only: register a **test** account in the browser, then make it an admin in Session Manager:
 
 ```bash
-cd /opt
-git clone https://x-token-auth@bitbucket.org/<workspace>/<repo>.git assistant   # password = the token
-# app password instead: git clone https://<bitbucket-username>@bitbucket.org/<workspace>/<repo>.git assistant
-cd /opt/assistant
-git config credential.helper store          # remembers the token for git pull (file ~/.git-credentials, mode 600)
+sudo docker exec assistant-backend-1 python -m app.cli make-admin <email>
 ```
 
-## 5. Configure
+## Rollback
+
+Actions → **Deploy** → *Run workflow* (from `main`) → **tag** = the previous release (see
+`/opt/hovnani-assistant/deploy-history.log` or the Releases/tags list). It skips tests and the build and deploys
+the images already in ECR, with that tag's compose files.
+
+Migrations only go forward. If the bad release added one, the old code may not run on the new schema: restore the
+backup `deploy.sh` made right before the bad deploy (see [Backups](#backups)), then roll back.
+
+## Change a setting
+
+1. Change the parameter (`deploy/parameters.example.md`), e.g.
+   `aws ssm put-parameter --region <deploy region> --name /hovnani-assistant/prod/RETRIEVE_TOP_K --type String --overwrite --value 8`
+2. Actions → **Deploy** → *Run workflow* → tag = the **current** release (`CURRENT_TAG`). `deploy.sh` rewrites
+   `backend.env` and compose recreates the backend because its environment changed.
+
+A new setting in the code also needs: `backend/.env.example` + `backend/.env.production.example` +
+`deploy/parameters.example.md`, and the parameter created **before** the release is deployed.
+
+## Backups
+
+`deploy/backup-sqlite.sh` makes a consistent copy with SQLite's backup API (safe while the app runs), checks it
+with `PRAGMA integrity_check`, gzips it to `/opt/hovnani-assistant/backups/`, keeps the last 14 and uploads it to
+`s3://$BACKUP_BUCKET/assistant/`. It runs **before every deployment** and nightly by cron.
+
+Restore (Session Manager, as root; a local copy, or download one with credentials that can read the bucket):
 
 ```bash
-cd /opt/assistant
-cp backend/.env.production.example backend/.env
-python3 -c "import secrets; print(secrets.token_urlsafe(48))"   # paste it as SECRET_KEY
-nano backend/.env                           # fill in every <...>: model id, guardrail id + version, KB id, region
-chmod 600 backend/.env
-
-# optional: root .env with BACKUP_BUCKET (compose starts without it)
-cp .env.example .env && nano .env && chmod 600 .env
-
-mkdir -p backend/data && chown 10001:10001 backend/data     # the backend runs as uid 10001
+cd /opt/hovnani-assistant
+docker stop assistant-backend-1
+gunzip -c backups/assistant-<stamp>.db.gz > data/assistant.db
+chown 10001:10001 data/assistant.db
+docker start assistant-backend-1
 ```
 
-- `COOKIE_SECURE=false` while the site is plain HTTP. With `true` the browser never sends the login cookie over
-  http, so login "doesn't stick" (every page goes back to /login).
-- `backend/.env` must **not** contain `AWS_PROFILE` or access keys: boto3 then uses the instance role.
-- `ENVIRONMENT=production` refuses to start with a fake provider or `ALLOW_GENERAL_ANSWERS=true`, and says which
-  setting is wrong (`docker compose … logs backend`).
-
-## 6. Start
+## Logs and status (Session Manager)
 
 ```bash
-cd /opt/assistant
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker compose -f docker-compose.yml -f docker-compose.prod.yml ps        # backend "healthy", frontend up, 0.0.0.0:80->80
-curl -s http://<Elastic IP>/api/health                                    # {"status":"ok"}
+cat /opt/hovnani-assistant/CURRENT_TAG; tail /opt/hovnani-assistant/deploy-history.log
+docker ps                                   # health of both containers
+docker logs -f --tail 200 assistant-backend-1
+docker logs --tail 100 assistant-frontend-1
+tail /var/log/assistant-backup.log
 ```
 
-The first start builds both images (a few minutes). Migrations run by themselves on every backend start.
+Logs rotate at 10 MB × 3 files per container. Plain `docker` commands are easiest on the server; `docker compose`
+there needs `ECR_REGISTRY` and `IMAGE_TAG` set, which `deploy.sh` does.
 
-Then open `http://<Elastic IP>` in the browser, register a **test** account and make it an admin:
+## Moving from the manual setup
+
+If the instance was set up by hand before (repo in `/opt/assistant`, database in `/opt/assistant/backend/data`):
 
 ```bash
-docker compose -f docker-compose.yml -f docker-compose.prod.yml exec backend python -m app.cli make-admin <email>
+sudo -i
+cd /opt/assistant && docker compose -f docker-compose.yml -f docker-compose.prod.yml down
+bash /root/bootstrap-ec2.sh                         # creates /opt/hovnani-assistant/...
+cp -a /opt/assistant/backend/data/assistant.db /opt/hovnani-assistant/data/
+chown -R 10001:10001 /opt/hovnani-assistant/data
 ```
 
-Shortcut for the rest of this page: `alias dc='docker compose -f docker-compose.yml -f docker-compose.prod.yml'`
-(add it to `/root/.bashrc`; after the HTTPS step add `-f docker-compose.https.yml` to it).
-
-## 7. Updates
-
-```bash
-cd /opt/assistant
-bash deploy/backup-sqlite.sh                # backup first (migrations may run)
-git pull
-docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-docker image prune -f                       # remove the old image layers
-```
-
-The site is down for a few seconds while the backend restarts.
-
-## 8. Backups
-
-`deploy/backup-sqlite.sh` makes a consistent copy with SQLite's backup API inside the backend container (safe while
-the app runs), checks it with `PRAGMA integrity_check`, gzips it to `backend/data/backups/`, keeps the last 14 there,
-and uploads it to `s3://$BACKUP_BUCKET/assistant/`.
-
-```bash
-bash /opt/assistant/deploy/backup-sqlite.sh                    # try it once; BACKUP_BUCKET from the root .env or the environment
-crontab -e                                                     # as root, add the nightly line:
-15 3 * * * BACKUP_BUCKET=<bucket> bash /opt/assistant/deploy/backup-sqlite.sh >> /var/log/assistant-backup.log 2>&1
-```
-
-**Restore** (from a local copy, or download one with credentials that can read the bucket; the server role can't):
-
-```bash
-dc stop backend
-gunzip -c backend/data/backups/assistant-<stamp>.db.gz > backend/data/assistant.db
-chown 10001:10001 backend/data/assistant.db
-dc start backend
-```
-
-## 9. Logs
-
-```bash
-dc logs -f backend           # app, migrations, Bedrock errors (never the AWS ids or secrets)
-dc logs -f --tail 100 frontend
-dc ps                        # health
-```
-
-Logs rotate at 10 MB × 3 files per container (`docker-compose.prod.yml`).
-
-## 10. Rollback
-
-```bash
-cd /opt/assistant
-git log --oneline -10
-git checkout <previous-commit>
-dc up -d --build
-```
-
-Migrations only go forward. If the bad version added one, either run its downgrade **before** checking out the old
-code (`dc exec backend alembic downgrade -1`) or restore the backup made before the update (section 8). Go back to
-the normal branch with `git checkout main && git pull` when it's fixed.
+Create the Parameter Store values from the old `/opt/assistant/backend/.env` (same names), then release a tag.
+When the new deployment works, delete `/opt/assistant` (and the git credentials in `~/.git-credentials`).
 
 ## Adding HTTPS later
 
-Caddy (in `docker-compose.https.yml`) gets and renews a Let's Encrypt certificate by itself, redirects http to
-https, and takes over port 80 from the frontend.
+1. **Domain + DNS**: an **A record** `assistant.example.org` → the Elastic IP; wait until `nslookup` shows it.
+2. **Security group**: add inbound **TCP 443** (keep 80: certificate check and http→https redirect). Still no 22.
+3. **On the instance**: add to `/opt/hovnani-assistant/.env`: `DOMAIN=assistant.example.org` and
+   `ACME_EMAIL=<email>`. `deploy.sh` then adds `docker-compose.https.yml` (Caddy on 80/443) by itself.
+4. **Parameter**: `/hovnani-assistant/prod/COOKIE_SECURE` = `true`.
+5. **Redeploy**: Actions → Deploy → Run workflow with the current tag. The output shows `HTTPS on`.
+6. Check: `curl -s https://assistant.example.org/api/health`, http redirects to https, the `session` cookie is
+   `Secure` in DevTools, and `docker logs assistant-caddy-1` says the certificate was obtained. Everyone logs in
+   again. Never delete the `assistant_caddy_data` volume (Let's Encrypt rate-limits new certificates).
 
-1. **Domain + DNS**: create an **A record** `assistant.example.org` → the Elastic IP. Wait until
-   `nslookup assistant.example.org` shows it (Let's Encrypt checks it).
-2. **Security group**: add inbound **TCP 443** from `0.0.0.0/0` (and `::/0`); keep 80 open (the certificate check
-   and the http→https redirect use it). Still no 22.
-3. **Root `.env`**: uncomment and set `DOMAIN=assistant.example.org` and `ACME_EMAIL=<your email>`.
-4. **`backend/.env`**: `COOKIE_SECURE=true`.
-5. **Restart with Caddy**:
-   ```bash
-   cd /opt/assistant
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.https.yml up -d --build
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.https.yml logs -f caddy   # "certificate obtained"
-   curl -s https://assistant.example.org/api/health
-   ```
-   From now on **every** compose command needs all three `-f` files (update the `dc` alias). Everyone has to log
-   in again (the old cookie isn't `Secure`).
-6. Check in the browser: `http://` redirects to `https://`, and DevTools shows the `session` cookie as `Secure`.
+## Troubleshooting
 
-If the certificate fails, `logs caddy` says why: usually the DNS record isn't there yet, port 80/443 is closed, or
-`DOMAIN` is wrong. The `caddy_data` volume holds the certificates; never delete it (Let's Encrypt rate-limits
-new ones).
+| Symptom | Cause / fix |
+|---|---|
+| build or deploy job: `Not authorized to perform sts:AssumeRoleWithWebIdentity` | trust policy: wrong `<GITHUB_OWNER>/<GITHUB_REPO>`, tag isn't `v…`, or the deploy job's environment isn't named `production`; OIDC provider missing |
+| `AccessDenied` on ECR push / `ssm:SendCommand` | deploy role policy: repository names, region, account, instance id |
+| deploy waits, then `Undeliverable` / `InvalidInstanceId` | the SSM agent isn't online: instance role lacks `AmazonSSMManagedInstanceCore`, no outbound internet, wrong `EC2_INSTANCE_ID` / region |
+| `X is not in ECR (was this tag ever released?)` | rollback to a tag whose images were never built or were expired by the lifecycle rule |
+| `no parameters under /hovnani-assistant/prod/` / `SECRET_KEY is missing` | Parameter Store values in another region or path; instance role lacks `ssm:GetParametersByPath` |
+| `AccessDeniedException ... kms` | SecureString with a customer-managed key: add the KMS statement with that key |
+| ECR login / pull denied on the instance | instance role lacks the ECR statements, or IMDS hop limit 1 (containers and docker get no credentials) |
+| `not healthy after 90s` + backend logs | settings validation (`ENVIRONMENT=production refuses…`), migration error, `/app/data is not writable` (`chown 10001:10001 /opt/hovnani-assistant/data`). Fix, then redeploy or roll back |
+| login doesn't stick (back to /login) | on plain http `COOKIE_SECURE` must be `false`; after HTTPS `true` |
+| site not reachable on `http://<Elastic IP>` | security group lacks 80, Elastic IP not associated, `docker ps` doesn't show `0.0.0.0:80->80` |
+| every answer "not covered", logs show `NoCredentialsError` / `AccessDeniedException` | instance role / IMDS hop limit; Bedrock statements don't match the model, guardrail or KB ids; model access not enabled |
+| `ThrottlingException` | Bedrock quotas (Service Quotas) |
+| backup fails | `/var/log/assistant-backup.log`: `BACKUP_BUCKET`, `s3:PutObject` on `assistant/*` |
+| HTTPS: no certificate | `docker logs assistant-caddy-1`: DNS not pointing at the Elastic IP yet, 80/443 closed, wrong `DOMAIN` |
+
+The SSM output in the Actions log is cut at 24000 characters; the full history is in Systems Manager → Run
+Command → Command history.
 
 ## Before going live
 
@@ -282,14 +250,13 @@ new ones).
       Plain HTTP is for test accounts only.
 - [ ] **Emergency numbers filled in**: `backend/app/ai/prompts/emergency_hy.md` and `emergency_en.md` still have
       `[TODO: …]` placeholders. This is a prompt change, so follow the `prompt-change` skill (bump the version, log it).
-- [ ] `backend/.env`: `ENVIRONMENT=production`, all providers real, `ALLOW_GENERAL_ANSWERS=false`,
-      no `AWS_PROFILE` / keys, a fresh `SECRET_KEY` (not the one from development).
+- [ ] Parameter Store: `ENVIRONMENT=production`, all providers real, `ALLOW_GENERAL_ANSWERS=false`, no
+      `AWS_PROFILE` / keys, a fresh `SECRET_KEY` (SecureString, not the development one).
 - [ ] The evaluation passes against the production settings (`docs/validation.md`), especially the safety cases.
-- [ ] `https://<domain>/api/health` answers, http redirects to https, and the cookie shows `Secure` in DevTools.
-- [ ] Security group: only 80 and 443. No SSH key, no port 22. IMDSv2 required, hop limit 2.
-- [ ] **Budget alert**: Billing → Budgets → a monthly cost budget with email alerts (e.g. at 50%, 80%, 100%).
-- [ ] **Bedrock quotas**: Service Quotas → Amazon Bedrock → the requests/tokens per minute for the model (and the
-      cross-region profile) fit the expected traffic. The baseline evaluation already hit throttling.
-- [ ] A backup ran and the object is in S3; a restore was tried once.
+- [ ] Security group: 80 (+ 443 after HTTPS) only, no 22, no key pair. IMDSv2 required, hop limit 2.
+- [ ] GitHub: `production` environment with a required reviewer, `v*` tag ruleset, no AWS secrets in the repo.
+- [ ] **Budget alert** set; **Bedrock quotas** (Service Quotas → Amazon Bedrock, requests/tokens per minute for the
+      model and the cross-region profile) fit the expected traffic. The baseline evaluation already hit throttling.
+- [ ] A backup is in S3 and a restore was tried once; a rollback was tried once.
 - [ ] An admin account exists (`make-admin`) and `/admin/review` opens.
-- [ ] Test accounts created during the HTTP phase are removed, or their passwords changed.
+- [ ] Test accounts from the HTTP phase are removed, or their passwords changed.

@@ -36,6 +36,45 @@
       "Resource": "arn:aws:bedrock:<REGION>:<ACCOUNT_ID>:knowledge-base/<KNOWLEDGE_BASE_ID>"
     },
     {
+      "Sid": "EcrLoginToken",
+      "Effect": "Allow",
+      "Action": "ecr:GetAuthorizationToken",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PullTheTwoAssistantImages",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:BatchGetImage"
+      ],
+      "Resource": [
+        "arn:aws:ecr:<DEPLOY_REGION>:<ACCOUNT_ID>:repository/hovnani-assistant-backend",
+        "arn:aws:ecr:<DEPLOY_REGION>:<ACCOUNT_ID>:repository/hovnani-assistant-frontend"
+      ]
+    },
+    {
+      "Sid": "ReadProductionSettingsFromParameterStore",
+      "Effect": "Allow",
+      "Action": "ssm:GetParametersByPath",
+      "Resource": [
+        "arn:aws:ssm:<DEPLOY_REGION>:<ACCOUNT_ID>:parameter/hovnani-assistant/prod",
+        "arn:aws:ssm:<DEPLOY_REGION>:<ACCOUNT_ID>:parameter/hovnani-assistant/prod/*"
+      ]
+    },
+    {
+      "Sid": "DecryptSecureStringSettingsOnlyThroughParameterStore",
+      "Effect": "Allow",
+      "Action": "kms:Decrypt",
+      "Resource": "arn:aws:kms:<DEPLOY_REGION>:<ACCOUNT_ID>:key/<KMS_KEY_ID>",
+      "Condition": {
+        "StringEquals": {
+          "kms:ViaService": "ssm.<DEPLOY_REGION>.amazonaws.com"
+        }
+      }
+    },
+    {
       "Sid": "UploadSqliteBackupsOnlyUnderTheAssistantPrefix",
       "Effect": "Allow",
       "Action": "s3:PutObject",

@@ -1,40 +1,44 @@
 #!/usr/bin/env bash
-# Consistent SQLite backup of the Assistant database, uploaded to S3.
+# Consistent SQLite backup of the Assistant database on the EC2 instance, uploaded to S3. Runs on the host as root.
 #
-#   BACKUP_BUCKET=my-assistant-backups bash deploy/backup-sqlite.sh
+#   BACKUP_BUCKET=my-assistant-backups bash /opt/hovnani-assistant/deploy/backup-sqlite.sh
 #
-# 1. In the backend container, Python's sqlite3 backup API copies /app/data/assistant.db while the app keeps
-#    running (a consistent snapshot, unlike cp), checks it with PRAGMA integrity_check and gzips it to
-#    backend/data/backups/assistant-<UTC timestamp>.db.gz. Only the last $KEEP (default 14) local copies stay.
-# 2. On the host, the AWS CLI uploads it to s3://$BACKUP_BUCKET/assistant/ with the instance role.
-#
-# Nightly at 03:15 UTC (root's crontab: `sudo crontab -e`), see docs/deploy-aws.md:
-#   15 3 * * * BACKUP_BUCKET=my-assistant-backups bash /opt/assistant/deploy/backup-sqlite.sh >> /var/log/assistant-backup.log 2>&1
+# Python's sqlite3 backup API copies /opt/hovnani-assistant/data/assistant.db while the app keeps running (a
+# consistent snapshot, unlike cp), checks it with PRAGMA integrity_check, gzips it to
+# /opt/hovnani-assistant/backups/assistant-<UTC timestamp>.db.gz and keeps the last $KEEP (default 14) there.
+# With BACKUP_BUCKET set it also uploads it to s3://$BACKUP_BUCKET/assistant/ (instance role); without it, local only.
+# deploy/deploy.sh runs it before every deployment. Nightly cron (root, `crontab -e`), see docs/deploy-aws.md:
+#   15 3 * * * BACKUP_BUCKET=my-assistant-backups bash /opt/hovnani-assistant/deploy/backup-sqlite.sh >> /var/log/assistant-backup.log 2>&1
 set -euo pipefail
 
-REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-cd "$REPO_DIR"
-
-# BACKUP_BUCKET from the environment, else from the root .env
-if [[ -z "${BACKUP_BUCKET:-}" && -f .env ]]; then
-    BACKUP_BUCKET="$(sed -n 's/^BACKUP_BUCKET=//p' .env | tail -n 1 | tr -d '\r"')"
-fi
-: "${BACKUP_BUCKET:?Set BACKUP_BUCKET (environment or root .env)}"
+APP_DIR="${APP_DIR:-/opt/hovnani-assistant}"
+DB="$APP_DIR/data/assistant.db"
+OUT_DIR="$APP_DIR/backups"
 KEEP="${KEEP:-14}"
-COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.prod.yml)
 
-stamp="$(date -u +%Y%m%dT%H%M%SZ)"
-name="assistant-${stamp}.db.gz"
+# BACKUP_BUCKET from the environment, else from $APP_DIR/.env
+if [[ -z "${BACKUP_BUCKET:-}" && -f "$APP_DIR/.env" ]]; then
+    BACKUP_BUCKET="$(sed -n 's/^BACKUP_BUCKET=//p' "$APP_DIR/.env" | tail -n 1 | tr -d '\r"')"
+fi
+
+[[ -f "$DB" ]] || { echo "no database at $DB" >&2; exit 1; }
+
+# the AWS CLI on the instance has no default region (cron): take it from instance metadata
+if [[ -n "${BACKUP_BUCKET:-}" && -z "${AWS_DEFAULT_REGION:-}" ]]; then
+    imds_token=$(curl -sf -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+    AWS_DEFAULT_REGION=$(curl -sf -H "X-aws-ec2-metadata-token: $imds_token" \
+        http://169.254.169.254/latest/meta-data/placement/region)
+    export AWS_DEFAULT_REGION
+fi
+mkdir -p "$OUT_DIR"
+name="assistant-$(date -u +%Y%m%dT%H%M%SZ).db.gz"
 
 echo "$(date -u +%FT%TZ) backup ${name}"
-"${COMPOSE[@]}" exec -T -e BACKUP_NAME="$name" -e KEEP="$KEEP" backend python - <<'PY'
-import gzip, os, shutil, sqlite3
+python3 - "$DB" "$OUT_DIR" "$name" "$KEEP" <<'PY'
+import gzip, shutil, sqlite3, sys
 from pathlib import Path
 
-db = Path("/app/data/assistant.db")
-out_dir = Path("/app/data/backups")
-out_dir.mkdir(exist_ok=True)
-name = os.environ["BACKUP_NAME"]
+db, out_dir, name, keep = sys.argv[1], Path(sys.argv[2]), sys.argv[3], int(sys.argv[4])
 tmp = out_dir / (name.removesuffix(".gz") + ".tmp")
 
 src = sqlite3.connect(f"file:{db}?mode=ro", uri=True)
@@ -51,12 +55,16 @@ if ok != "ok":
 with tmp.open("rb") as f_in, gzip.open(out_dir / name, "wb") as f_out:
     shutil.copyfileobj(f_in, f_out)
 tmp.unlink()
+(out_dir / name).chmod(0o600)
 
-keep = int(os.environ["KEEP"])
 for old in sorted(out_dir.glob("assistant-*.db.gz"))[:-keep]:
     old.unlink()
 print(f"saved {out_dir / name}")
 PY
 
-aws s3 cp --only-show-errors "backend/data/backups/${name}" "s3://${BACKUP_BUCKET}/assistant/${name}"
-echo "$(date -u +%FT%TZ) uploaded s3://${BACKUP_BUCKET}/assistant/${name}"
+if [[ -n "${BACKUP_BUCKET:-}" ]]; then
+    aws s3 cp --only-show-errors "${OUT_DIR}/${name}" "s3://${BACKUP_BUCKET}/assistant/${name}"
+    echo "$(date -u +%FT%TZ) uploaded s3://${BACKUP_BUCKET}/assistant/${name}"
+else
+    echo "$(date -u +%FT%TZ) BACKUP_BUCKET not set: kept locally only"
+fi

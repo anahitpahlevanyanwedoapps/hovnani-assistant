@@ -1,0 +1,236 @@
+# Release pipeline: push a version tag -> checks -> images to ECR -> deploy on the EC2 instance via SSM.
+#
+#   Release:   git tag v1.4.0 && git push origin v1.4.0
+#   Rollback:  Actions -> Deploy -> Run workflow -> tag = v1.3.2 (no rebuild; deploys the images already in ECR)
+#   Setting changed in Parameter Store: run the workflow with the CURRENT tag (rewrites backend.env, restarts).
+#
+# AWS access is OIDC only (no keys): the role in vars.AWS_DEPLOY_ROLE_ARN trusts this repository for
+# refs/tags/v* (build) and the "production" environment (deploy). One-time setup: docs/deploy-aws.md.
+name: Deploy
+
+on:
+  push:
+    tags: ["v*.*.*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to deploy (e.g. v1.3.2). Its images must already be in ECR."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# never two deployments at once; a newer one waits instead of cancelling a running one
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+env:
+  BACKEND_REPO: hovnani-assistant-backend
+  FRONTEND_REPO: hovnani-assistant-frontend
+
+jobs:
+  prepare:
+    name: Resolve tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: tag
+        env:
+          # passed through env, never inlined into the script (no injection through the input)
+          TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+        run: |
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::'$TAG' is not a release tag like v1.2.3"
+            exit 1
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "Deploying $TAG" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: Checks
+    needs: prepare
+    # a rollback deploys images that were tested when that tag was released
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+    with:
+      ref: ${{ needs.prepare.outputs.tag }}
+
+  build:
+    name: Build and push images
+    needs: [prepare, test]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC token for AWS
+      contents: read
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PLATFORM: ${{ vars.TARGET_PLATFORM || 'linux/amd64' }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: build-${{ github.run_id }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Already built? (re-run of the same tag)
+        id: exists
+        run: |
+          found=true
+          for repo in "$BACKEND_REPO" "$FRONTEND_REPO"; do
+            if ! aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$TAG" >/dev/null 2>&1; then
+              found=false
+            fi
+          done
+          echo "found=$found" >> "$GITHUB_OUTPUT"
+          [[ "$found" == true ]] && echo "Images for $TAG are already in ECR; not rebuilding." || true
+
+      - if: steps.exists.outputs.found != 'true' && env.PLATFORM != 'linux/amd64'
+        uses: docker/setup-qemu-action@v3
+
+      - if: steps.exists.outputs.found != 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - name: Backend image
+        if: steps.exists.outputs.found != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: backend
+          platforms: ${{ env.PLATFORM }}
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.BACKEND_REPO }}:${{ env.TAG }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.BACKEND_REPO }}:${{ github.sha }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Frontend image
+        if: steps.exists.outputs.found != 'true'
+        uses: docker/build-push-action@v6
+        with:
+          context: frontend
+          platforms: ${{ env.PLATFORM }}
+          push: true
+          tags: |
+            ${{ steps.ecr.outputs.registry }}/${{ env.FRONTEND_REPO }}:${{ env.TAG }}
+            ${{ steps.ecr.outputs.registry }}/${{ env.FRONTEND_REPO }}:${{ github.sha }}
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+  deploy:
+    name: Deploy to EC2
+    needs: [prepare, build]
+    # tag push: after a successful build; rollback (workflow_dispatch): build is skipped on purpose
+    if: >-
+      !cancelled() && needs.prepare.result == 'success' &&
+      (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.build.result == 'skipped'))
+    runs-on: ubuntu-latest
+    environment: production # optional required reviewer; the OIDC subject becomes environment:production
+    permissions:
+      id-token: write
+      contents: read
+    env:
+      TAG: ${{ needs.prepare.outputs.tag }}
+      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
+      AWS_REGION: ${{ vars.AWS_REGION }}
+    steps:
+      - name: Check out the files of the tag being deployed
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: deploy-${{ github.run_id }}
+
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Images for the tag exist
+        run: |
+          for repo in "$BACKEND_REPO" "$FRONTEND_REPO"; do
+            aws ecr describe-images --repository-name "$repo" --image-ids imageTag="$TAG" >/dev/null \
+              || { echo "::error::$repo:$TAG is not in ECR (was this tag ever released?)"; exit 1; }
+          done
+
+      # The server gets the compose files and scripts of exactly this tag, inline in the SSM command
+      # (a small gzipped tar, base64): no artifact bucket, no git on the server.
+      - name: Bundle the server files
+        id: bundle
+        run: |
+          tar -czf bundle.tgz docker-compose.yml docker-compose.prod.yml docker-compose.https.yml \
+            deploy/deploy.sh deploy/backup-sqlite.sh deploy/Caddyfile
+          size=$(stat -c %s bundle.tgz)
+          echo "bundle: $size bytes"
+          if (( size > 32768 )); then
+            echo "::error::bundle.tgz is $size bytes; too big to send inline with SSM (limit used here: 32 KB)"
+            exit 1
+          fi
+
+      - name: Send the deploy command (SSM Run Command)
+        id: send
+        env:
+          REGISTRY: ${{ steps.ecr.outputs.registry }}
+        run: |
+          b64=$(base64 -w0 bundle.tgz)
+          # $q is a single quote, passed as a jq variable so the jq program itself contains no quote characters
+          jq -n --arg q "'" --arg b64 "$b64" --arg tag "$TAG" --arg reg "$REGISTRY" --arg region "$AWS_REGION" '{
+            commands: [
+              "set -eu",
+              "mkdir -p /opt/hovnani-assistant",
+              ("echo " + $q + $b64 + $q + " | base64 -d | tar -xz --no-same-owner --no-same-permissions -C /opt/hovnani-assistant"),
+              ("ECR_REGISTRY=" + $q + $reg + $q + " AWS_DEFAULT_REGION=" + $q + $region + $q
+                + " bash /opt/hovnani-assistant/deploy/deploy.sh " + $q + $tag + $q)
+            ],
+            executionTimeout: ["900"]
+          }' > params.json
+          command_id=$(aws ssm send-command \
+            --instance-ids "$INSTANCE_ID" \
+            --document-name AWS-RunShellScript \
+            --comment "deploy $TAG (run ${{ github.run_id }})" \
+            --timeout-seconds 600 \
+            --parameters file://params.json \
+            --query Command.CommandId --output text)
+          echo "command_id=$command_id" >> "$GITHUB_OUTPUT"
+          echo "SSM command: $command_id"
+
+      - name: Wait for the deploy and show its output
+        env:
+          COMMAND_ID: ${{ steps.send.outputs.command_id }}
+        run: |
+          status=Pending
+          for _ in $(seq 1 120); do # up to 20 minutes
+            sleep 10
+            status=$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
+              --query Status --output text 2>/dev/null || echo Pending) # InvocationDoesNotExist right after sending
+            case "$status" in Pending|InProgress|Delayed) continue ;; *) break ;; esac
+          done
+          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" > result.json || true
+          echo "::group::Server output"
+          jq -r '.StandardOutputContent // ""' result.json
+          echo "::endgroup::"
+          if [[ -n "$(jq -r '.StandardErrorContent // ""' result.json)" ]]; then
+            echo "::group::Server errors"
+            jq -r '.StandardErrorContent' result.json
+            echo "::endgroup::"
+          fi
+          echo "SSM status: $status"
+          if [[ "$status" != Success ]]; then
+            echo "::error::Deploy of $TAG failed on the instance (status $status). Output above (truncated at 24000 characters)."
+            exit 1
+          fi
+          echo "Deployed **$TAG** to the instance." >> "$GITHUB_STEP_SUMMARY"

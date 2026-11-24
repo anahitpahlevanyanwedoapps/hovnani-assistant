@@ -1,119 +1,116 @@
 ---
 name: deploy-aws
-description: Build, run, deploy, update, roll back or troubleshoot the Hovnani Assistant with Docker Compose, locally or on the AWS EC2 server (plain HTTP on port 80 for now, optional Caddy HTTPS later, instance role, SQLite backups to S3). Use whenever a task touches Dockerfiles, docker-compose*.yml, frontend/nginx.conf, deploy/ (Caddyfile, iam-policy.json, backup-sqlite.sh), backend/.env.production.example, or asks to deploy, release, update the server, add HTTPS, check production, back up or restore the database.
+description: Build, run, release, deploy, roll back or troubleshoot the Hovnani Assistant: local Docker Compose, and the GitHub Actions pipeline (version tag -> CI -> ECR -> SSM Run Command -> EC2, settings from SSM Parameter Store, plain HTTP on port 80 for now, optional Caddy HTTPS later, SQLite backups to S3). Use whenever a task touches Dockerfiles, docker-compose*.yml, frontend/nginx.conf, .github/workflows/, deploy/ (deploy.sh, bootstrap-ec2.sh, backup-sqlite.sh, iam/, parameters.example.md, Caddyfile), backend/.env.production.example, or asks to release, deploy, roll back, change a production setting, add HTTPS, check production, back up or restore the database.
 ---
 
-# Deploying the Assistant (Docker Compose, one EC2 instance)
+# Deploying the Assistant (GitHub Actions -> ECR -> SSM -> EC2)
 
-The full step-by-step guide is `docs/deploy-aws.md`. Read it first, together with the files the task touches.
-This skill says which path to follow and which rules must never be broken.
+The full guide is `docs/deploy-aws.md` (one-time AWS + GitHub setup, release, rollback, settings, backups,
+troubleshooting). Read it first, together with the files the task touches. This skill says which path to follow
+and which rules must never be broken.
 
-**Current state: plain HTTP on port 80** (no domain, no certificate, `COOKIE_SECURE=false`). Traffic is
-unencrypted: test accounts only. HTTPS (Caddy) is prepared in `docker-compose.https.yml` but not active.
+**Current state: plain HTTP on port 80** (no domain, `COOKIE_SECURE=false`). Unencrypted: test accounts only.
+HTTPS (Caddy) is prepared in `docker-compose.https.yml`; `deploy.sh` turns it on when the server's
+`/opt/hovnani-assistant/.env` sets `DOMAIN`.
 
 ```
-now:    internet -80-> frontend (nginx: SPA + /api/ proxy) -> backend (FastAPI + SQLite, uid 10001)
-later:  internet -80/443-> caddy (Let's Encrypt) -> frontend -> backend
-                                                                  | EC2 instance role
-                                                                  v
-                                             Bedrock model, guardrail, Knowledge Base (read-only)
+git push origin vX.Y.Z -> deploy.yml: test (= ci.yml) -> build (OIDC, push to ECR: :vX.Y.Z and :<sha>)
+  -> deploy (environment production): SSM AWS-RunShellScript on vars.EC2_INSTANCE_ID
+     -> refresh /opt/hovnani-assistant/{docker-compose*.yml,deploy/} (inline tar from the tag)
+     -> deploy/deploy.sh vX.Y.Z: backend.env from Parameter Store /hovnani-assistant/prod/, backup,
+        ECR pull, compose up -d, /api/health within 90 s, CURRENT_TAG, keep last 3 image tags
 ```
 
-| Where | Command (repo root) |
+| What | How |
 |---|---|
 | local, fake providers | `docker compose up -d --build` -> http://localhost:8080 |
-| local, real Bedrock | `docker compose -f docker-compose.yml -f docker-compose.local-aws.yml up -d --build` (needs `AWS_PROFILE` in the shell or root `.env`, a profile that exists in `~/.aws/config`, e.g. `default`) |
-| server (HTTP, now) | `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build` -> `http://<Elastic IP>` |
-| server (HTTPS, later) | add `-f docker-compose.https.yml` to **every** compose command |
-
-Health check on the server: `curl -s http://<Elastic IP>/api/health` (after HTTPS: `https://<DOMAIN>/api/health`).
+| local, real Bedrock | `docker compose -f docker-compose.yml -f docker-compose.local-aws.yml up -d --build` (`AWS_PROFILE` in the shell or root `.env`, a profile that exists, e.g. `default`) |
+| release | `git tag vX.Y.Z && git push origin vX.Y.Z` |
+| rollback / redeploy / apply a changed setting | Actions -> Deploy -> Run workflow (from `main`) with the tag |
+| server health | `curl -s http://<Elastic IP>/api/health` (after HTTPS: `https://<DOMAIN>/api/health`) |
+| server logs (Session Manager) | `docker logs --tail 200 assistant-backend-1`, `cat /opt/hovnani-assistant/CURRENT_TAG` |
 
 ## Pick the path
 
-### A. Changing Docker / deploy files
+### A. Changing Docker, compose, workflow or deploy files
 1. Make the change. Keep `frontend/nginx.conf` rules: `/api/` keeps the prefix, `proxy_buffering off`, the three
    security headers repeated in every `location` that sets `add_header`, SPA fallback, `/assets/` immutable cache.
+   `docker-compose.prod.yml` must keep `build: !reset null`, ECR `image:` with `${ECR_REGISTRY}`/`${IMAGE_TAG}`,
+   `env_file: !override` (`/opt/hovnani-assistant/backend.env`) and `volumes: !override` (`/opt/hovnani-assistant/data`).
 2. Verify locally:
-   - `docker compose build`, and for Dockerfile changes also
-     `docker buildx build --platform linux/arm64 backend/` (and `frontend/`): the server may be a t4g (ARM).
-   - Compose configs (must work **without** a root `.env`):
-     `docker compose config --quiet`,
-     `docker compose -f docker-compose.yml -f docker-compose.prod.yml config --quiet`, and for the HTTPS file
-     `DOMAIN=x.example.org ACME_EMAIL=a@example.org docker compose -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.https.yml config --quiet`
-   - Start the stack and smoke-test through :8080: `/api/health`, register + login, one chat answer, the
-     `/admin/review` API (403 for a normal user), headers with `curl -sI`. Delete any test user you created.
-   - Stop the local `uv run uvicorn` first: Docker uses the same `backend/data/assistant.db`.
-3. Update `docs/deploy-aws.md` (and `README.md` if commands changed) in the same change.
+   - `docker compose build`; for Dockerfile changes also `docker buildx build --platform linux/arm64 backend/`
+     (and `frontend/`): the instance may be a t4g.
+   - `docker compose config --quiet` (no root `.env` needed) and
+     `ECR_REGISTRY=123456789012.dkr.ecr.us-east-1.amazonaws.com IMAGE_TAG=v0.0.0 docker compose -f docker-compose.yml -f docker-compose.prod.yml config --no-env-resolution`
+     (check: no `build`, one env file, the `/opt` volume, port 80).
+   - Shell scripts: `bash -n deploy/*.sh` (and `shellcheck` if available). Workflows: valid YAML; every input used
+     in `run:` goes through `env:`, never `${{ inputs.* }}` inline.
+   - Files bundled by the deploy job (compose files, `deploy/deploy.sh`, `deploy/backup-sqlite.sh`,
+     `deploy/Caddyfile`) must stay small (the job fails above 32 KB gzipped). A new server-side file must be added
+     to the `tar` list in `deploy.yml`.
+   - Smoke-test the local stack through :8080 (health, register + login, one chat answer, `/admin/review` API 403
+     for a normal user, headers). Delete test users. Stop the local `uv run uvicorn` first (same SQLite file).
+3. Update `docs/deploy-aws.md` (and `deploy/iam/README.md`, `README.md` if affected) in the same change.
 
-### B. First deployment (HTTP)
-Walk the user through `docs/deploy-aws.md` sections 1-6 one at a time and wait for confirmation after each:
-AWS resources (backup bucket, IAM policy from `deploy/iam-policy.json` with placeholders filled in, role +
-`AmazonSSMManagedInstanceCore`, security group **port 80 only**, no 443, no 22), EC2 (Amazon Linux 2023, IMDSv2
-hop limit 2, Elastic IP; no DNS record), install, clone, configure (`COOKIE_SECURE=false`), start, `make-admin`
-on a test account, health check at `http://<Elastic IP>/api/health`, backup + cron.
-Remind the user every time: unencrypted, test accounts only, no reused passwords.
+### B. One-time setup / first deployment
+Walk the user through "One-time setup in AWS" and "One-time setup in GitHub" in the guide, one step at a time,
+waiting for confirmation after each: ECR repos, backup bucket, Parameter Store (`deploy/parameters.example.md`),
+instance role (`deploy/iam/instance-role-policy.json` + `AmazonSSMManagedInstanceCore`), security group **port 80
+only**, instance (IMDSv2 hop limit 2, `deploy/bootstrap-ec2.sh`, Elastic IP, SSM agent online), OIDC provider,
+deploy role (`github-deploy-role-trust.json` + `-policy.json`), GitHub variables, `production` environment, tag
+ruleset. Existing manual instance: "Moving from the manual setup". Then the first tag, `make-admin` on a test
+account. Remind every time: unencrypted, test accounts only.
 
-### C. Adding HTTPS
-Follow "Adding HTTPS later" in the guide: domain + DNS A record -> Elastic IP, open 443 (keep 80), `DOMAIN` and
-`ACME_EMAIL` in the root `.env`, `COOKIE_SECURE=true` in `backend/.env`, restart with the three `-f` files, check
-`logs caddy` for the certificate, http -> https redirect, `Secure` cookie. Then update the `dc` alias and tell the
-user that every later command needs `-f docker-compose.https.yml` too.
-
-### D. Update / release
+### C. Release
 1. Locally before: `uv run pytest`, `uv run ruff check .`, `npm run lint`, `npm run typecheck`, `docker compose build`.
-   If the AI flow or prompts changed, the eval was run (`docs/prompt-changes.md` has the entry).
-2. The changes are committed and pushed (only commit when the user asks).
-3. Give the user the server commands (they run them in Session Manager; add `-f docker-compose.https.yml` once
-   HTTPS is on):
-   ```bash
-   cd /opt/assistant
-   bash deploy/backup-sqlite.sh
-   git pull
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
-   docker compose -f docker-compose.yml -f docker-compose.prod.yml ps
-   curl -s http://<Elastic IP>/api/health
-   docker image prune -f
-   ```
-4. If a new setting was added: it must be in `backend/.env.example` **and** `backend/.env.production.example`,
-   and the user must add it to the server's `backend/.env` **before** `up`.
+   AI flow or prompt changes: the eval was run and logged in `docs/prompt-changes.md`.
+2. New setting? It's in `backend/.env.example`, `backend/.env.production.example` and
+   `deploy/parameters.example.md`, and the user created the parameter **before** the tag is pushed.
+3. The user commits, merges to `main` and pushes the tag (only commit/tag/push when the user asks). Then read the
+   Deploy run's output with them.
 
-### E. Rollback
-`git checkout <previous-commit>` + the same `up -d --build`. Migrations only go forward: if the bad version
-added one, run `docker compose ... exec backend alembic downgrade -1` **before** checking out the old code, or
-restore the backup taken before the update (guide section 8).
+### D. Rollback
+Run the Deploy workflow with the previous tag (`deploy-history.log`). It reuses the images in ECR, no rebuild.
+If the bad release ran a migration, restore the backup `deploy.sh` took before it (guide "Backups") first.
 
-### F. Troubleshooting (ask the user for the output, or read it locally)
-| Symptom | Look at / cause |
+### E. Change a production setting
+Change the parameter in Parameter Store, then run the Deploy workflow with the **current** tag.
+
+### F. Adding HTTPS
+Guide "Adding HTTPS later": DNS A record -> Elastic IP, open 443 (keep 80), `DOMAIN` + `ACME_EMAIL` in
+`/opt/hovnani-assistant/.env`, parameter `COOKIE_SECURE=true`, redeploy the current tag, check the certificate
+(`docker logs assistant-caddy-1`), redirect and `Secure` cookie.
+
+### G. Troubleshooting
+Use the table in the guide. Most common:
+| Symptom | Cause |
 |---|---|
-| login doesn't stick (back to /login after signing in) | on plain http `COOKIE_SECURE` must be `false` (with `true` the browser never sends the cookie over http); after HTTPS it must be `true` |
-| backend restarts / unhealthy | `logs backend`: settings validation (`ENVIRONMENT=production refuses...`), `/app/data is not writable` (-> `chown 10001:10001 backend/data`), migration error |
-| site not reachable on `http://<Elastic IP>` | security group lacks port 80, `ps` doesn't show `0.0.0.0:80->80`, Elastic IP not associated |
-| every answer "not covered", logs show `ProfileNotFound` / `NoCredentialsError` / `Unable to locate credentials` | an `AWS_PROFILE` that doesn't exist; on the server: `AWS_PROFILE` or keys in `backend/.env`, missing instance role, or IMDS hop limit 1 |
-| `AccessDeniedException` | IAM policy: model / inference-profile / foundation-model ARN, guardrail or KB id don't match the settings; Bedrock model access not enabled |
-| `ThrottlingException` | Bedrock quotas (Service Quotas) |
-| 502 from nginx | backend down: `ps`, `logs backend` |
-| backup fails | `/var/log/assistant-backup.log`: `BACKUP_BUCKET`, IAM `s3:PutObject` on `assistant/*` |
-| **HTTPS step only:** no certificate / HTTPS fails | `logs caddy`: DNS A record not pointing at the Elastic IP yet, port 80 or 443 closed, wrong `DOMAIN` |
-| **HTTPS step only:** compose says `DOMAIN` / `ACME_EMAIL` missing | set them in the root `.env` |
-| **HTTPS step only:** port 80 "already allocated" | the frontend still publishes 80: run compose with all three `-f` files so the HTTPS file resets it |
+| `Not authorized to perform sts:AssumeRoleWithWebIdentity` | trust policy repo/tag/environment mismatch, OIDC provider missing |
+| deploy step `Undeliverable` / times out | SSM agent offline: `AmazonSSMManagedInstanceCore`, outbound internet, instance id/region |
+| `no parameters under /hovnani-assistant/prod/` | wrong region/path, missing `ssm:GetParametersByPath` |
+| `not healthy after 90s` | backend logs in the job output: settings validation, migration, data dir not owned by 10001 |
+| login doesn't stick | `COOKIE_SECURE` must be `false` on http, `true` after HTTPS |
+| answers "not covered", `NoCredentialsError` / `AccessDenied` in logs | instance role, IMDS hop limit 2, Bedrock statements vs ids |
+| **HTTPS only:** no certificate | `docker logs assistant-caddy-1`: DNS, ports 80/443, `DOMAIN` |
 
 ## Rules
-- **Outward-facing actions need explicit approval each time**: anything that creates or changes AWS resources,
-  runs commands on the server (including `aws ssm send-command`), pushes code, or deletes backups. By default,
-  give the user the commands instead of running them.
+- **Outward-facing actions need explicit approval each time**: creating or changing AWS resources or parameters,
+  running commands on the instance (including `aws ssm send-command`), running the Deploy workflow, pushing commits
+  or tags, deleting images or backups. By default give the user the commands.
+- **No AWS keys anywhere.** GitHub uses OIDC (`vars.AWS_DEPLOY_ROLE_ARN`), the instance uses its role. Non-secret
+  ids go in GitHub *variables*; there are no GitHub secrets. Never add `AWS_PROFILE` or keys to Parameter Store,
+  and `docker-compose.local-aws.yml` is local only.
+- **Secrets never go into git, images, logs, workflow output or chat**: `SECRET_KEY`, `.env` files, parameter
+  values. `deploy.sh` prints setting *names* only; keep it that way. Committed IAM files keep their
+  `<PLACEHOLDERS>`; never write real account ids, ARNs or resource ids into the repo.
 - **Plain HTTP = test accounts only.** Never call the site ready for real users before HTTPS with
-  `COOKIE_SECURE=true` is in place.
-- **Secrets never go into git, images, logs or chat**: `backend/.env`, root `.env`, `SECRET_KEY`, tokens. Don't
-  print `.env` values (show key names only). Never write real account ids, ARNs or resource ids into committed
-  files: `deploy/iam-policy.json` keeps its `<PLACEHOLDERS>`.
-- **The server uses the instance role only**: no `AWS_PROFILE`, no access keys in `backend/.env`, and
-  `docker-compose.local-aws.yml` is never used on the server.
-- Production `backend/.env`: `ENVIRONMENT=production`, every provider real, `ALLOW_GENERAL_ANSWERS=false`,
-  a fresh `SECRET_KEY` (never the development one), `COOKIE_SECURE` matching the scheme (false on http, true on https).
-- Always back up before an update or anything that runs migrations. Never delete `backend/data/`, and after the
-  HTTPS step never delete the `caddy_data` volume (certificates).
-- Security group: port 80 only now (80 + 443 after HTTPS); never SSH (Session Manager).
-- One backend process (SQLite = one writer): don't add uvicorn workers or a second backend replica.
-- Not live while the emergency texts still have `[TODO: ...]` phone numbers. Filling them in is a prompt change:
-  use the `prompt-change` skill, with numbers the user has verified.
+  `COOKIE_SECURE=true`.
+- Production settings: `ENVIRONMENT=production`, every provider real, `ALLOW_GENERAL_ANSWERS=false`, a fresh
+  SecureString `SECRET_KEY`, `COOKIE_SECURE` matching the scheme.
+- Nothing is built or edited by hand on the server; every change ships as a tag. Never delete
+  `/opt/hovnani-assistant/data`, `backups/`, or (after HTTPS) the `assistant_caddy_data` volume.
+- `deploy.sh` always backs up before `up` (migrations); don't remove that.
+- Security group: 80 only now (80 + 443 after HTTPS); never SSH.
+- One backend process (SQLite = one writer): no extra uvicorn workers or replicas.
+- Not live while the emergency texts still have `[TODO: ...]` numbers (a prompt change: `prompt-change` skill).
 - After every step: say what was checked, list what the user should verify, and stop for confirmation.

@@ -88,11 +88,14 @@ Not part of the auth task. Apply them when the chat backend is built:
 
 ## Docker and AWS deployment
 - **Any Docker, deploy or server task follows the `deploy-aws` skill** (`.claude/skills/deploy-aws/SKILL.md`); the
-  full guide is `docs/deploy-aws.md`. Local: `docker compose up -d --build` (http://localhost:8080). Server (EC2):
-  `docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build` (plain HTTP on :80 for now, test
-  accounts only, `COOKIE_SECURE=false`; HTTPS later = add `-f docker-compose.https.yml`).
-- The server uses the EC2 instance role only (no `AWS_PROFILE` or keys); `docker-compose.local-aws.yml` is local only.
-- Never run commands on the server or change AWS resources without explicit approval; give the user the commands.
+  full guide is `docs/deploy-aws.md`. Local: `docker compose up -d --build` (http://localhost:8080).
+- Production is deployed only by GitHub Actions: CI (`.github/workflows/ci.yml`) on `main`/PRs; a tag `vX.Y.Z` runs
+  `.github/workflows/deploy.yml` (checks -> ECR -> SSM -> `deploy/deploy.sh` on EC2). Rollback = run Deploy with an
+  older tag. Settings live in Parameter Store `/hovnani-assistant/prod/` (see `deploy/parameters.example.md`); a new
+  setting goes there too. Plain HTTP on :80 for now (test accounts only, `COOKIE_SECURE=false`).
+- No AWS keys anywhere: GitHub uses OIDC, the instance its role. `docker-compose.local-aws.yml` is local only.
+- Never push tags, run the Deploy workflow, run commands on the server or change AWS resources without explicit
+  approval; give the user the commands.
 
 ## Working style
 - For multi-step tasks, work one step at a time: after each step run the checks, list what to verify manually, and

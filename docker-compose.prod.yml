@@ -1,9 +1,10 @@
-# EC2 override, plain HTTP for now: the frontend (nginx) is published on port 80 of the instance.
+# EC2 override: released images from ECR (no build on the server), plain HTTP on port 80.
+# The server has only /opt/hovnani-assistant/{docker-compose*.yml, deploy/, backend.env, data/, backups/};
+# deploy/deploy.sh (run by the GitHub "Deploy" workflow) sets ECR_REGISTRY and IMAGE_TAG and runs:
 #
-#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
+#   docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
 #
-# Traffic is NOT encrypted: test accounts only. HTTPS is one more override, docker-compose.https.yml
-# (Caddy + Let's Encrypt), see "Adding HTTPS later" in docs/deploy-aws.md.
+# Traffic is NOT encrypted: test accounts only. HTTPS = docker-compose.https.yml (Caddy), see docs/deploy-aws.md.
 # AWS credentials come from the EC2 instance role, never from a file or AWS_PROFILE.
 
 x-logging: &logging
@@ -14,11 +15,20 @@ x-logging: &logging
 
 services:
   backend:
+    build: !reset null
+    image: ${ECR_REGISTRY:?ECR_REGISTRY is set by deploy/deploy.sh}/hovnani-assistant-backend:${IMAGE_TAG:?IMAGE_TAG is set by deploy/deploy.sh}
+    # written by deploy.sh from Parameter Store /hovnani-assistant/prod/
+    env_file: !override
+      - /opt/hovnani-assistant/backend.env
+    volumes: !override
+      - /opt/hovnani-assistant/data:/app/data
     # still not published: only the frontend container reaches it
     restart: unless-stopped
     logging: *logging
 
   frontend:
+    build: !reset null
+    image: ${ECR_REGISTRY:?ECR_REGISTRY is set by deploy/deploy.sh}/hovnani-assistant-frontend:${IMAGE_TAG:?IMAGE_TAG is set by deploy/deploy.sh}
     # replaces the local 8080:80
     ports: !override
       - "80:80"
