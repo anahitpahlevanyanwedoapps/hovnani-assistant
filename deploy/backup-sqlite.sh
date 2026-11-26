@@ -7,8 +7,9 @@
 # consistent snapshot, unlike cp), checks it with PRAGMA integrity_check, gzips it to
 # /opt/hovnani-assistant/backups/assistant-<UTC timestamp>.db.gz and keeps the last $KEEP (default 14) there.
 # With BACKUP_BUCKET set it also uploads it to s3://$BACKUP_BUCKET/assistant/ (instance role); without it, local only.
-# deploy/deploy.sh runs it before every deployment. Nightly cron (root, `crontab -e`), see docs/deploy-aws.md:
-#   15 3 * * * BACKUP_BUCKET=my-assistant-backups bash /opt/hovnani-assistant/deploy/backup-sqlite.sh >> /var/log/assistant-backup.log 2>&1
+# deploy/deploy.sh runs it before every deployment. Nightly cron, see docs/deploy-aws.md:
+#   (deploy.sh installs it as /etc/cron.d/hovnani-assistant-backup; BACKUP_BUCKET comes from the settings)
+#   15 3 * * * root bash /opt/hovnani-assistant/deploy/backup-sqlite.sh >> /var/log/assistant-backup.log 2>&1
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/hovnani-assistant}"
@@ -16,7 +17,11 @@ DB="$APP_DIR/data/assistant.db"
 OUT_DIR="$APP_DIR/backups"
 KEEP="${KEEP:-14}"
 
-# BACKUP_BUCKET from the environment, else from $APP_DIR/.env
+# BACKUP_BUCKET from the environment, else from the settings (backend.env, written by deploy.sh from the
+# GitHub secret BACKEND_ENV), else from $APP_DIR/.env
+if [[ -z "${BACKUP_BUCKET:-}" && -f "$APP_DIR/backend.env" ]]; then
+    BACKUP_BUCKET="$(sed -n "s/^BACKUP_BUCKET='\(.*\)'\$/\1/p" "$APP_DIR/backend.env" | tail -n 1)"
+fi
 if [[ -z "${BACKUP_BUCKET:-}" && -f "$APP_DIR/.env" ]]; then
     BACKUP_BUCKET="$(sed -n 's/^BACKUP_BUCKET=//p' "$APP_DIR/.env" | tail -n 1 | tr -d '\r"')"
 fi

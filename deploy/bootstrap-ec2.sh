@@ -1,6 +1,9 @@
 #!/bin/bash
 # One-time setup of a fresh Amazon Linux 2023 instance for the Hovnani Assistant. Idempotent: safe to run again.
-# Use it as EC2 user data at launch, or paste it into a Session Manager shell (`sudo bash bootstrap-ec2.sh`).
+# The app stack (deploy/cloudformation/app.yml) passes it as EC2 user data, so it runs once at the first boot.
+# The workflow drops comment-only lines and sends it base64-encoded as a stack parameter (max 4096 characters, the
+# job prints the size). Editing a command line = a stop/start of the instance on the next release.
+# It can also be pasted into a Session Manager shell (`sudo bash bootstrap-ec2.sh`).
 #
 # Installs Docker + the Compose plugin + AWS CLI + cron, enables them, creates /opt/hovnani-assistant/{data,backups}
 # and a 2 GB swap file. No buildx and no git: images are built by GitHub Actions and pulled from ECR.
@@ -11,7 +14,7 @@ COMPOSE_VERSION="${COMPOSE_VERSION:-latest}" # or pin, e.g. v2.40.0
 APP_DIR=/opt/hovnani-assistant
 
 echo "== packages"
-dnf install -y docker cronie python3 awscli-2 >/dev/null
+dnf install -y docker cronie python3 awscli-2 openssl >/dev/null
 systemctl enable --now docker crond
 
 echo "== docker compose plugin"

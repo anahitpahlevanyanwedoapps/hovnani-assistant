@@ -1,8 +1,8 @@
 # NOT ACTIVE YET. Later HTTPS step: Caddy (automatic Let's Encrypt certificates) in front of the frontend.
 #
-# On the server deploy/deploy.sh adds this file by itself as soon as /opt/hovnani-assistant/.env sets DOMAIN
-# (and ACME_EMAIL). Also needed: a DNS A record DOMAIN -> the Elastic IP, ports 80 and 443 open, and the
-# parameter /hovnani-assistant/prod/COOKIE_SECURE=true. Steps: "Adding HTTPS later" in docs/deploy-aws.md.
+# On the server deploy/deploy.sh adds this file by itself as soon as the settings (GitHub secret BACKEND_ENV)
+# contain DOMAIN and ACME_EMAIL. Also needed: a DNS A record DOMAIN -> the Elastic IP, ports 80 and 443 open, and
+# COOKIE_SECURE=true in BACKEND_ENV. Steps: "Adding HTTPS later" in docs/deploy-aws.md.
 
 x-logging: &logging
   driver: json-file

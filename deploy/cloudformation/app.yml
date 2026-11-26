@@ -1,0 +1,304 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Hovnani Assistant app infrastructure: one EC2 instance (Docker Compose, SQLite on its disk), Elastic IP, security
+  group (HTTP 80 only), instance role, ECR repositories, backup bucket. Created and updated by the Deploy workflow
+  on every release (idempotent); never edited by hand. Guide: docs/deploy-aws.md.
+
+# What replaces the instance (= a NEW, empty disk; the data must be restored from the S3 backup):
+#   ImageId, Architecture, BlockDeviceMappings, SubnetId/AvailabilityZone, KeyName, LaunchTemplate, NetworkInterfaces.
+#   The workflow pins ImageId to the running image and refuses any change set that replaces or removes the
+#   instance or the Elastic IP unless the GitHub variable ALLOW_INSTANCE_REPLACEMENT=true.
+# Updated in place, with a stop/start (1-2 min downtime, same disk, same Elastic IP):
+#   InstanceType, UserData (= any edit of deploy/bootstrap-ec2.sh).
+# Updated in place without interruption: tags, instance role / policy, security group rules, MetadataOptions,
+#   CreditSpecification, ECR / bucket settings.
+
+Parameters:
+  InstanceType:
+    Type: String
+    Default: t2.micro
+    Description: Changing it stops and starts the instance (same disk). Must be allowed by the bootstrap stack.
+  Architecture:
+    Type: String
+    Default: x86_64
+    AllowedValues: [x86_64, arm64]
+    Description: x86_64 for t2/t3 (TARGET_PLATFORM linux/amd64), arm64 for t4g (linux/arm64).
+  ImageId:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(ami-[0-9a-f]{8,17})?$"
+    Description: >-
+      Amazon Linux 2023 AMI. The workflow passes the image the instance already runs (a new image would REPLACE the
+      instance); empty = the latest AL2023 for Architecture (first creation by hand only).
+  UserDataBase64:
+    Type: String
+    Default: ""
+    MaxLength: 4096
+    Description: base64 of deploy/bootstrap-ec2.sh (the workflow passes it). Runs once, at the first boot.
+  BedrockGuardrailArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:bedrock:[a-z0-9-]+:[0-9]{12}:guardrail/[a-z0-9]+$"
+    Description: arn:aws:bedrock:<region>:<account>:guardrail/<BEDROCK_GUARDRAIL_ID>
+  BedrockKnowledgeBaseArn:
+    Type: String
+    AllowedPattern: "^arn:aws[a-z-]*:bedrock:[a-z0-9-]+:[0-9]{12}:knowledge-base/[A-Za-z0-9]+$"
+    Description: arn:aws:bedrock:<region>:<account>:knowledge-base/<BEDROCK_KB_ID>
+  BedrockModelArns:
+    Type: CommaDelimitedList
+    Description: >-
+      Inference profile ARNs (and/or model ARNs) the app calls: BEDROCK_MODEL_ID, plus ROUTER_MODEL_ID /
+      EMERGENCY_MODEL_ID if different. E.g. arn:aws:bedrock:us-east-1:<account>:inference-profile/us.anthropic.claude-...
+  BedrockFoundationModelArns:
+    Type: CommaDelimitedList
+    Description: >-
+      The foundation models behind those profiles, in every region a profile routes to, e.g.
+      arn:aws:bedrock:*::foundation-model/anthropic.claude-...
+  BackupBucketName:
+    Type: String
+    Default: ""
+    AllowedPattern: "^(hovnani-assistant-[a-z0-9.-]{1,42})?$"
+    Description: Empty = hovnani-assistant-backups-<account id>. Must start with hovnani-assistant- (bootstrap permissions).
+  CreateBackupBucket:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: false = the bucket already exists outside this stack (e.g. created by hand); it is only used.
+  CreateEcrRepositories:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: false = hovnani-assistant-backend / -frontend already exist outside this stack; they are only used.
+
+Conditions:
+  HasImageId: !Not [!Equals [!Ref ImageId, ""]]
+  HasUserData: !Not [!Equals [!Ref UserDataBase64, ""]]
+  HasBucketName: !Not [!Equals [!Ref BackupBucketName, ""]]
+  CreateBucket: !Equals [!Ref CreateBackupBucket, "true"]
+  CreateRepos: !Equals [!Ref CreateEcrRepositories, "true"]
+  # CPU credit mode only exists for burstable families
+  IsBurstable: !Or
+    - !Equals [!Select [0, !Split [".", !Ref InstanceType]], t2]
+    - !Equals [!Select [0, !Split [".", !Ref InstanceType]], t3]
+    - !Equals [!Select [0, !Split [".", !Ref InstanceType]], t3a]
+    - !Equals [!Select [0, !Split [".", !Ref InstanceType]], t4g]
+
+Resources:
+  WebSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Hovnani Assistant web - HTTP 80 only, no SSH
+      SecurityGroupIngress:
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: HTTP }
+        - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIpv6: "::/0", Description: HTTP }
+      Tags:
+        - { Key: Name, Value: hovnani-assistant-web }
+        - { Key: Project, Value: hovnani-assistant }
+
+  # Same statements as deploy/iam/instance-role-policy.json (explained in deploy/iam/README.md); keep them in sync.
+  InstanceRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: hovnani-assistant-instance
+      Description: Hovnani Assistant EC2 instance - Bedrock, ECR pull, S3 backup upload, SSM agent
+      PermissionsBoundary: !Sub arn:${AWS::Partition}:iam::${AWS::AccountId}:policy/hovnani-assistant-pipeline-instance-boundary
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: ec2.amazonaws.com }
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/AmazonSSMManagedInstanceCore
+      Tags:
+        - { Key: Project, Value: hovnani-assistant }
+      Policies:
+        - PolicyName: assistant
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: InvokeAnswerRouterEmergencyModelsViaInferenceProfile
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: !Ref BedrockModelArns
+              - Sid: InvokeUnderlyingFoundationModelInEveryRegionTheProfileRoutesTo
+                Effect: Allow
+                Action:
+                  - bedrock:InvokeModel
+                  - bedrock:InvokeModelWithResponseStream
+                Resource: !Ref BedrockFoundationModelArns
+              - Sid: ApplyTheAssistantGuardrailToQuestionsAndAnswers
+                Effect: Allow
+                Action: bedrock:ApplyGuardrail
+                Resource: !Ref BedrockGuardrailArn
+              - Sid: ReadOnlyRetrieveFromTheKnowledgeBase
+                Effect: Allow
+                Action: bedrock:Retrieve
+                Resource: !Ref BedrockKnowledgeBaseArn
+              - Sid: EcrLoginToken
+                Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: "*"
+              - Sid: PullTheTwoAssistantImages
+                Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:GetDownloadUrlForLayer
+                  - ecr:BatchGetImage
+                Resource:
+                  - !Sub arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/hovnani-assistant-backend
+                  - !Sub arn:${AWS::Partition}:ecr:${AWS::Region}:${AWS::AccountId}:repository/hovnani-assistant-frontend
+              - Sid: UploadSqliteBackupsOnlyUnderTheAssistantPrefix
+                Effect: Allow
+                Action: s3:PutObject
+                Resource: !If
+                  - HasBucketName
+                  - !Sub arn:${AWS::Partition}:s3:::${BackupBucketName}/assistant/*
+                  - !Sub arn:${AWS::Partition}:s3:::hovnani-assistant-backups-${AWS::AccountId}/assistant/*
+
+  InstanceProfile:
+    Type: AWS::IAM::InstanceProfile
+    Properties:
+      InstanceProfileName: hovnani-assistant-instance
+      Roles: [!Ref InstanceRole]
+
+  Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: !If
+        - HasImageId
+        - !Ref ImageId
+        - !Sub "{{resolve:ssm:/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-${Architecture}}}"
+      InstanceType: !Ref InstanceType
+      IamInstanceProfile: !Ref InstanceProfile
+      SecurityGroupIds: [!GetAtt WebSecurityGroup.GroupId]
+      MetadataOptions:
+        HttpEndpoint: enabled
+        HttpTokens: required # IMDSv2 only
+        HttpPutResponseHopLimit: 2 # containers reach the instance role credentials
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            VolumeType: gp3
+            VolumeSize: 20
+            Encrypted: true
+            # the data volume (/opt/hovnani-assistant/data) is kept when the instance is terminated or replaced
+            DeleteOnTermination: false
+      CreditSpecification: !If [IsBurstable, { CPUCredits: standard }, !Ref AWS::NoValue]
+      UserData: !If [HasUserData, !Ref UserDataBase64, !Ref AWS::NoValue]
+      PropagateTagsToVolumeOnCreation: true
+      Tags:
+        - { Key: Name, Value: hovnani-assistant }
+        - { Key: Project, Value: hovnani-assistant }
+
+  ElasticIp:
+    Type: AWS::EC2::EIP
+    Properties:
+      Domain: vpc
+      Tags:
+        - { Key: Name, Value: hovnani-assistant }
+        - { Key: Project, Value: hovnani-assistant }
+
+  ElasticIpAssociation:
+    Type: AWS::EC2::EIPAssociation
+    Properties:
+      AllocationId: !GetAtt ElasticIp.AllocationId
+      InstanceId: !Ref Instance
+
+  BackendRepository:
+    Type: AWS::ECR::Repository
+    Condition: CreateRepos
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: hovnani-assistant-backend
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules":[
+          {"rulePriority":1,"description":"untagged after 7 days","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}},
+          {"rulePriority":2,"description":"keep the last 20 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}}
+          ]}
+      Tags:
+        - { Key: Project, Value: hovnani-assistant }
+
+  FrontendRepository:
+    Type: AWS::ECR::Repository
+    Condition: CreateRepos
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      RepositoryName: hovnani-assistant-frontend
+      ImageTagMutability: IMMUTABLE
+      ImageScanningConfiguration: { ScanOnPush: true }
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules":[
+          {"rulePriority":1,"description":"untagged after 7 days","selection":{"tagStatus":"untagged","countType":"sinceImagePushed","countUnit":"days","countNumber":7},"action":{"type":"expire"}},
+          {"rulePriority":2,"description":"keep the last 20 images","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":20},"action":{"type":"expire"}}
+          ]}
+      Tags:
+        - { Key: Project, Value: hovnani-assistant }
+
+  BackupBucket:
+    Type: AWS::S3::Bucket
+    Condition: CreateBucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketName: !If [HasBucketName, !Ref BackupBucketName, !Sub "hovnani-assistant-backups-${AWS::AccountId}"]
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-backups-after-90-days
+            Status: Enabled
+            Prefix: assistant/
+            ExpirationInDays: 90
+            AbortIncompleteMultipartUpload: { DaysAfterInitiation: 7 }
+      Tags:
+        - { Key: Project, Value: hovnani-assistant }
+
+  BackupBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Condition: CreateBucket
+    Properties:
+      Bucket: !Ref BackupBucket
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: TlsOnly
+            Effect: Deny
+            Principal: "*"
+            Action: s3:*
+            Resource:
+              - !GetAtt BackupBucket.Arn
+              - !Sub "${BackupBucket.Arn}/*"
+            Condition:
+              Bool:
+                aws:SecureTransport: "false"
+
+Outputs:
+  InstanceId:
+    Value: !Ref Instance
+  PublicIp:
+    Description: The app is at http://<PublicIp>
+    Value: !GetAtt ElasticIp.PublicIp
+  BackendRepo:
+    Value: hovnani-assistant-backend
+  FrontendRepo:
+    Value: hovnani-assistant-frontend
+  BackupBucket:
+    Description: BACKUP_BUCKET in the BACKEND_ENV secret
+    Value: !If [HasBucketName, !Ref BackupBucketName, !Sub "hovnani-assistant-backups-${AWS::AccountId}"]

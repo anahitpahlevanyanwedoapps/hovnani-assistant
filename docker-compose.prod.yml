@@ -17,7 +17,7 @@ services:
   backend:
     build: !reset null
     image: ${ECR_REGISTRY:?ECR_REGISTRY is set by deploy/deploy.sh}/hovnani-assistant-backend:${IMAGE_TAG:?IMAGE_TAG is set by deploy/deploy.sh}
-    # written by deploy.sh from Parameter Store /hovnani-assistant/prod/
+    # written by deploy.sh from the GitHub secret BACKEND_ENV (encrypted in transit)
     env_file: !override
       - /opt/hovnani-assistant/backend.env
     volumes: !override

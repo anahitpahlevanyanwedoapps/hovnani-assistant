@@ -1,11 +1,16 @@
-# Release pipeline: push a version tag -> checks -> images to ECR -> deploy on the EC2 instance via SSM.
+# Release pipeline: push a version tag -> checks -> infrastructure (CloudFormation) -> images to ECR -> deploy on the
+# EC2 instance via SSM.
 #
 #   Release:   git tag v1.4.0 && git push origin v1.4.0
-#   Rollback:  Actions -> Deploy -> Run workflow -> tag = v1.3.2 (no rebuild; deploys the images already in ECR)
-#   Setting changed in Parameter Store: run the workflow with the CURRENT tag (rewrites backend.env, restarts).
+#   Rollback:  Actions -> Deploy -> Run workflow -> tag = v1.3.2 (no rebuild, no infra change; deploys the images
+#              already in ECR)
+#   Settings changed (secret BACKEND_ENV): run the workflow with the CURRENT tag (rewrites backend.env, restarts).
 #
 # AWS access is OIDC only (no keys): the role in vars.AWS_DEPLOY_ROLE_ARN trusts this repository for
-# refs/tags/v* (build) and the "production" environment (deploy). One-time setup: docs/deploy-aws.md.
+# refs/tags/v* (infra, build) and the "production" environment (deploy). It changes infrastructure only through the
+# CloudFormation execution role vars.CFN_EXECUTION_ROLE_ARN. Both come from deploy/cloudformation/bootstrap.yml
+# (run once by a person). Everything else (instance, Elastic IP, ECR, backup bucket, ...) is the stack
+# deploy/cloudformation/app.yml: created by the first release, updated by every release. Guide: docs/deploy-aws.md.
 name: Deploy
 
 on:
@@ -17,6 +22,11 @@ on:
         description: "Release tag to deploy (e.g. v1.3.2). Its images must already be in ECR."
         required: true
         type: string
+      make_admin:
+        description: "Optional: after deploying, make this registered user an admin (email)"
+        required: false
+        type: string
+        default: ""
 
 permissions:
   contents: read
@@ -27,8 +37,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BACKEND_REPO: hovnani-assistant-backend
-  FRONTEND_REPO: hovnani-assistant-frontend
+  APP_STACK: hovnani-assistant # must match AppStackName of the bootstrap stack
 
 jobs:
   prepare:
@@ -60,9 +69,59 @@ jobs:
     with:
       ref: ${{ needs.prepare.outputs.tag }}
 
+  # Creates the app stack if it doesn't exist, updates it otherwise (no changes = no-op). Release tags only: a rollback
+  # must not apply an older tag's template. Refuses changes that would replace the instance (see cfn-deploy.sh).
+  infra:
+    name: Infrastructure (CloudFormation)
+    needs: [prepare, test]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # OIDC token for AWS
+      contents: read
+    outputs:
+      instance_id: ${{ steps.outputs.outputs.InstanceId }}
+      public_ip: ${{ steps.outputs.outputs.PublicIp }}
+      backend_repo: ${{ steps.outputs.outputs.BackendRepo }}
+      frontend_repo: ${{ steps.outputs.outputs.FrontendRepo }}
+      backup_bucket: ${{ steps.outputs.outputs.BackupBucket }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.tag }}
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+          role-session-name: infra-${{ github.run_id }}
+
+      - name: Create or update the app stack
+        env:
+          STACK: ${{ env.APP_STACK }}
+          CFN_ROLE_ARN: ${{ vars.CFN_EXECUTION_ROLE_ARN }}
+          INSTANCE_TYPE: ${{ vars.EC2_INSTANCE_TYPE || 't2.micro' }}
+          PLATFORM: ${{ vars.TARGET_PLATFORM || 'linux/amd64' }}
+          EC2_AMI_ID: ${{ vars.EC2_AMI_ID }}
+          GUARDRAIL_ARN: ${{ vars.BEDROCK_GUARDRAIL_ARN }}
+          KB_ARN: ${{ vars.BEDROCK_KNOWLEDGE_BASE_ARN }}
+          MODEL_ARNS: ${{ vars.BEDROCK_MODEL_ARNS }}
+          FOUNDATION_MODEL_ARNS: ${{ vars.BEDROCK_FOUNDATION_MODEL_ARNS }}
+          BACKUP_BUCKET_NAME: ${{ vars.BACKUP_BUCKET_NAME }}
+          CREATE_BACKUP_BUCKET: ${{ vars.CREATE_BACKUP_BUCKET || 'true' }}
+          CREATE_ECR_REPOSITORIES: ${{ vars.CREATE_ECR_REPOSITORIES || 'true' }}
+          ALLOW_INSTANCE_REPLACEMENT: ${{ vars.ALLOW_INSTANCE_REPLACEMENT || 'false' }}
+        run: bash .github/scripts/cfn-deploy.sh
+
+      - name: Read the stack outputs
+        id: outputs
+        env:
+          STACK: ${{ env.APP_STACK }}
+        run: bash .github/scripts/stack-outputs.sh | tee -a "$GITHUB_OUTPUT"
+
   build:
     name: Build and push images
-    needs: [prepare, test]
+    needs: [prepare, test, infra]
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
@@ -71,6 +130,8 @@ jobs:
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
       PLATFORM: ${{ vars.TARGET_PLATFORM || 'linux/amd64' }}
+      BACKEND_REPO: ${{ needs.infra.outputs.backend_repo }}
+      FRONTEND_REPO: ${{ needs.infra.outputs.frontend_repo }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -131,8 +192,8 @@ jobs:
 
   deploy:
     name: Deploy to EC2
-    needs: [prepare, build]
-    # tag push: after a successful build; rollback (workflow_dispatch): build is skipped on purpose
+    needs: [prepare, infra, build]
+    # tag push: after a successful build; rollback (workflow_dispatch): infra and build are skipped on purpose
     if: >-
       !cancelled() && needs.prepare.result == 'success' &&
       (needs.build.result == 'success' || (github.event_name == 'workflow_dispatch' && needs.build.result == 'skipped'))
@@ -143,7 +204,6 @@ jobs:
       contents: read
     env:
       TAG: ${{ needs.prepare.outputs.tag }}
-      INSTANCE_ID: ${{ vars.EC2_INSTANCE_ID }}
       AWS_REGION: ${{ vars.AWS_REGION }}
     steps:
       - name: Check out the files of the tag being deployed
@@ -157,6 +217,27 @@ jobs:
           aws-region: ${{ vars.AWS_REGION }}
           role-session-name: deploy-${{ github.run_id }}
 
+      # From the infra job of this run; on a rollback (infra skipped) read from the stack directly.
+      - name: App stack outputs
+        env:
+          STACK: ${{ env.APP_STACK }}
+          INFRA_INSTANCE_ID: ${{ needs.infra.outputs.instance_id }}
+          INFRA_PUBLIC_IP: ${{ needs.infra.outputs.public_ip }}
+          INFRA_BACKEND_REPO: ${{ needs.infra.outputs.backend_repo }}
+          INFRA_FRONTEND_REPO: ${{ needs.infra.outputs.frontend_repo }}
+          INFRA_BACKUP_BUCKET: ${{ needs.infra.outputs.backup_bucket }}
+        run: |
+          if [[ -n "$INFRA_INSTANCE_ID" ]]; then
+            printf '%s\n' "InstanceId=$INFRA_INSTANCE_ID" "PublicIp=$INFRA_PUBLIC_IP" "BackendRepo=$INFRA_BACKEND_REPO" \
+              "FrontendRepo=$INFRA_FRONTEND_REPO" "BackupBucket=$INFRA_BACKUP_BUCKET" > stack.env
+          else
+            bash .github/scripts/stack-outputs.sh > stack.env
+          fi
+          cat stack.env
+          # for ssm-run.sh (INSTANCE_ID) and the steps below
+          sed -n -e 's/^InstanceId=/INSTANCE_ID=/p' -e 's/^PublicIp=/PUBLIC_IP=/p' -e 's/^BackendRepo=/BACKEND_REPO=/p' \
+            -e 's/^FrontendRepo=/FRONTEND_REPO=/p' -e 's/^BackupBucket=/BACKUP_BUCKET=/p' stack.env >> "$GITHUB_ENV"
+
       - id: ecr
         uses: aws-actions/amazon-ecr-login@v2
 
@@ -167,13 +248,75 @@ jobs:
               || { echo "::error::$repo:$TAG is not in ECR (was this tag ever released?)"; exit 1; }
           done
 
-      # The server gets the compose files and scripts of exactly this tag, inline in the SSM command
+      # A new instance registers with SSM only after it booted and its user data (deploy/bootstrap-ec2.sh) started.
+      - name: Wait until the instance is online in SSM
+        run: |
+          deadline=$((SECONDS + 600))
+          while :; do
+            ping=$(aws ssm describe-instance-information --filters "Key=InstanceIds,Values=$INSTANCE_ID" \
+              --query 'InstanceInformationList[0].PingStatus' --output text 2>/dev/null || true)
+            if [[ "$ping" == Online ]]; then
+              echo "$INSTANCE_ID is online in SSM"
+              break
+            fi
+            if (( SECONDS >= deadline )); then
+              echo "::error::$INSTANCE_ID is not online in SSM after 10 minutes (status: ${ping:-unknown})." \
+                "Check that the instance role has AmazonSSMManagedInstanceCore and the instance has outbound internet."
+              exit 1
+            fi
+            echo "waiting for the SSM agent on $INSTANCE_ID (status: ${ping:-not registered yet})"
+            sleep 15
+          done
+
+      # The instance keeps an RSA key pair (created on first use; the private key never leaves the instance).
+      # Settings are encrypted with its public key, so they never appear in plain text in the SSM command
+      # history, which anyone with SSM read access in the account can list.
+      - name: Get the instance's public key
+        run: |
+          jq -n '{
+            commands: [
+              "set -eu",
+              "mkdir -p /opt/hovnani-assistant",
+              "K=/opt/hovnani-assistant/deploy-key.pem",
+              "test -f $K || (umask 077 && openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 -out $K 2>/dev/null)",
+              "openssl pkey -in $K -pubout"
+            ],
+            executionTimeout: ["120"]
+          }' > key-params.json
+          bash .github/scripts/ssm-run.sh key-params.json "public key for $TAG" key-output.txt 5
+          sed -n '/-----BEGIN PUBLIC KEY-----/,/-----END PUBLIC KEY-----/p' key-output.txt > instance.pub
+          openssl pkey -pubin -in instance.pub -noout
+
+      - name: Encrypt the settings (secret BACKEND_ENV)
+        env:
+          BACKEND_ENV: ${{ secrets.BACKEND_ENV }}
+        run: |
+          umask 077
+          mkdir -p incoming
+          if [[ -z "$BACKEND_ENV" ]]; then
+            echo "::error::The secret BACKEND_ENV is empty or missing (environment 'production'). See docs/deploy-aws.md."
+            exit 1
+          fi
+          printf '%s\n' "$BACKEND_ENV" > settings.env
+          grep -q '^SECRET_KEY=' settings.env || { echo "::error::BACKEND_ENV has no SECRET_KEY line"; exit 1; }
+          configured=$(sed -n 's/^BACKUP_BUCKET=//p' settings.env | tail -n 1 | tr -d "\"'\r")
+          if [[ "$configured" != "$BACKUP_BUCKET" ]]; then
+            echo "::warning::BACKUP_BUCKET in BACKEND_ENV is not the stack's backup bucket ($BACKUP_BUCKET): backups won't reach S3."
+          fi
+          openssl rand -hex 32 > settings.key
+          openssl enc -aes-256-cbc -pbkdf2 -iter 100000 -md sha256 -salt -pass file:settings.key \
+            -in settings.env -out incoming/settings.enc
+          openssl pkeyutl -encrypt -pubin -inkey instance.pub -pkeyopt rsa_padding_mode:oaep \
+            -pkeyopt rsa_oaep_md:sha256 -in settings.key -out incoming/settings.key.enc
+          rm -f settings.env settings.key
+          echo "settings encrypted ($(stat -c %s incoming/settings.enc) bytes)"
+
+      # The compose files and scripts of exactly this tag + the encrypted settings, inline in the SSM command
       # (a small gzipped tar, base64): no artifact bucket, no git on the server.
       - name: Bundle the server files
-        id: bundle
         run: |
           tar -czf bundle.tgz docker-compose.yml docker-compose.prod.yml docker-compose.https.yml \
-            deploy/deploy.sh deploy/backup-sqlite.sh deploy/Caddyfile
+            deploy/deploy.sh deploy/backup-sqlite.sh deploy/Caddyfile incoming/settings.enc incoming/settings.key.enc
           size=$(stat -c %s bundle.tgz)
           echo "bundle: $size bytes"
           if (( size > 32768 )); then
@@ -181,8 +324,7 @@ jobs:
             exit 1
           fi
 
-      - name: Send the deploy command (SSM Run Command)
-        id: send
+      - name: Deploy on the instance (SSM Run Command)
         env:
           REGISTRY: ${{ steps.ecr.outputs.registry }}
         run: |
@@ -198,39 +340,26 @@ jobs:
             ],
             executionTimeout: ["900"]
           }' > params.json
-          command_id=$(aws ssm send-command \
-            --instance-ids "$INSTANCE_ID" \
-            --document-name AWS-RunShellScript \
-            --comment "deploy $TAG (run ${{ github.run_id }})" \
-            --timeout-seconds 600 \
-            --parameters file://params.json \
-            --query Command.CommandId --output text)
-          echo "command_id=$command_id" >> "$GITHUB_OUTPUT"
-          echo "SSM command: $command_id"
+          bash .github/scripts/ssm-run.sh params.json "deploy $TAG (run $GITHUB_RUN_ID)" deploy-output.txt 20
+          echo "Deployed **$TAG** to $INSTANCE_ID: http://$PUBLIC_IP" >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Wait for the deploy and show its output
+      # Nobody logs in on the server, so admin rights are granted through the pipeline (manual runs only).
+      - name: Make an admin (optional input make_admin)
+        if: github.event_name == 'workflow_dispatch' && inputs.make_admin != ''
         env:
-          COMMAND_ID: ${{ steps.send.outputs.command_id }}
+          EMAIL: ${{ inputs.make_admin }}
         run: |
-          status=Pending
-          for _ in $(seq 1 120); do # up to 20 minutes
-            sleep 10
-            status=$(aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" \
-              --query Status --output text 2>/dev/null || echo Pending) # InvocationDoesNotExist right after sending
-            case "$status" in Pending|InProgress|Delayed) continue ;; *) break ;; esac
-          done
-          aws ssm get-command-invocation --command-id "$COMMAND_ID" --instance-id "$INSTANCE_ID" > result.json || true
-          echo "::group::Server output"
-          jq -r '.StandardOutputContent // ""' result.json
-          echo "::endgroup::"
-          if [[ -n "$(jq -r '.StandardErrorContent // ""' result.json)" ]]; then
-            echo "::group::Server errors"
-            jq -r '.StandardErrorContent' result.json
-            echo "::endgroup::"
-          fi
-          echo "SSM status: $status"
-          if [[ "$status" != Success ]]; then
-            echo "::error::Deploy of $TAG failed on the instance (status $status). Output above (truncated at 24000 characters)."
+          if [[ ! "$EMAIL" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]; then
+            echo "::error::make_admin is not a plain email address"
             exit 1
           fi
-          echo "Deployed **$TAG** to the instance." >> "$GITHUB_STEP_SUMMARY"
+          jq -n --arg q "'" --arg email "$EMAIL" '{
+            commands: [("docker exec assistant-backend-1 python -m app.cli make-admin " + $q + $email + $q)],
+            executionTimeout: ["120"]
+          }' > admin-params.json
+          bash .github/scripts/ssm-run.sh admin-params.json "make-admin" admin-output.txt 5
+
+      - name: App URL
+        run: |
+          echo "App: http://$PUBLIC_IP   (health: http://$PUBLIC_IP/api/health)"
+          echo "Plain HTTP: test accounts only."

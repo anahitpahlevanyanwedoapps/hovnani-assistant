@@ -90,8 +90,11 @@ Not part of the auth task. Apply them when the chat backend is built:
 - **Any Docker, deploy or server task follows the `deploy-aws` skill** (`.claude/skills/deploy-aws/SKILL.md`); the
   full guide is `docs/deploy-aws.md`. Local: `docker compose up -d --build` (http://localhost:8080).
 - Production is deployed only by GitHub Actions: CI (`.github/workflows/ci.yml`) on `main`/PRs; a tag `vX.Y.Z` runs
-  `.github/workflows/deploy.yml` (checks -> ECR -> SSM -> `deploy/deploy.sh` on EC2). Rollback = run Deploy with an
-  older tag. Settings live in Parameter Store `/hovnani-assistant/prod/` (see `deploy/parameters.example.md`); a new
+  `.github/workflows/deploy.yml` (checks -> CloudFormation stack `hovnani-assistant` from `deploy/cloudformation/app.yml`
+  (EC2, Elastic IP, security group, instance role, ECR, backup bucket; created if missing, refuses to replace the
+  instance) -> ECR -> SSM -> `deploy/deploy.sh` on EC2). `deploy/cloudformation/bootstrap.yml` (OIDC, execution and
+  deploy roles) is run once by a person. Rollback = run Deploy with an older tag (no infra change). Settings are the GitHub environment secret `BACKEND_ENV` (template `backend/.env.production.example`),
+  sent encrypted for the instance; a new
   setting goes there too. Plain HTTP on :80 for now (test accounts only, `COOKIE_SECURE=false`).
 - No AWS keys anywhere: GitHub uses OIDC, the instance its role. `docker-compose.local-aws.yml` is local only.
 - Never push tags, run the Deploy workflow, run commands on the server or change AWS resources without explicit

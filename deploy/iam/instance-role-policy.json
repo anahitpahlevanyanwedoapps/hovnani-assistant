@@ -55,26 +55,6 @@
       ]
     },
     {
-      "Sid": "ReadProductionSettingsFromParameterStore",
-      "Effect": "Allow",
-      "Action": "ssm:GetParametersByPath",
-      "Resource": [
-        "arn:aws:ssm:<DEPLOY_REGION>:<ACCOUNT_ID>:parameter/hovnani-assistant/prod",
-        "arn:aws:ssm:<DEPLOY_REGION>:<ACCOUNT_ID>:parameter/hovnani-assistant/prod/*"
-      ]
-    },
-    {
-      "Sid": "DecryptSecureStringSettingsOnlyThroughParameterStore",
-      "Effect": "Allow",
-      "Action": "kms:Decrypt",
-      "Resource": "arn:aws:kms:<DEPLOY_REGION>:<ACCOUNT_ID>:key/<KMS_KEY_ID>",
-      "Condition": {
-        "StringEquals": {
-          "kms:ViaService": "ssm.<DEPLOY_REGION>.amazonaws.com"
-        }
-      }
-    },
-    {
       "Sid": "UploadSqliteBackupsOnlyUnderTheAssistantPrefix",
       "Effect": "Allow",
       "Action": "s3:PutObject",
