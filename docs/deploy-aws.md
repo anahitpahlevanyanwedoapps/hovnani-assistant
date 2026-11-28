@@ -254,7 +254,7 @@ full history is in Systems Manager → Run Command → Command history.
 
 | Symptom | Cause / fix |
 |---|---|
-| build or deploy job: `Not authorized to perform sts:AssumeRoleWithWebIdentity` | trust policy: wrong repository, tag isn't `v…`, or the deploy job's environment isn't named `production`; OIDC provider missing |
+| build or deploy job: `Not authorized to perform sts:AssumeRoleWithWebIdentity` | trust policy: the subject doesn't match. This repository uses GitHub's **immutable subject** (`repo:<owner>@<id>/<repo>@<id>:…`, see `<SUB_PREFIX>` in `deploy/iam/README.md`); also: tag isn't `v…`, the deploy job's environment isn't named `production`, OIDC provider missing |
 | `Set the GitHub variable EC2_INSTANCE_ID` | the repository variable is missing (it must be repository-level, not environment-level) |
 | `AccessDenied` on ECR push / `ssm:SendCommand` / `DescribeInstanceInformation` | deploy role policy: repository names, region, account, **instance id** (update it after replacing the instance) |
 | `is not online in SSM after 10 minutes` | fresh instance still booting (re-run), instance role lacks `AmazonSSMManagedInstanceCore`, no outbound internet, wrong `EC2_INSTANCE_ID` / region |

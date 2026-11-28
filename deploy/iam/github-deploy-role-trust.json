@@ -14,6 +14,8 @@
         },
         "StringLike": {
           "token.actions.githubusercontent.com:sub": [
+            "<SUB_PREFIX>:ref:refs/tags/v*",
+            "<SUB_PREFIX>:environment:production",
             "repo:<GITHUB_OWNER>/<GITHUB_REPO>:ref:refs/tags/v*",
             "repo:<GITHUB_OWNER>/<GITHUB_REPO>:environment:production"
           ]

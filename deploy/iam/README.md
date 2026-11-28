@@ -14,6 +14,7 @@ Replace every `<PLACEHOLDER>` before pasting a file into the IAM console. Never 
 | `<BACKUP_BUCKET>` | the backup bucket (not the knowledge bucket) |
 | `<EC2_INSTANCE_ID>` | `i-…` (`vars.EC2_INSTANCE_ID`); update it whenever the instance is replaced |
 | `<GITHUB_OWNER>/<GITHUB_REPO>` | the GitHub repository, e.g. `my-org/hovnani-assistant` |
+| `<SUB_PREFIX>` | the repository's OIDC subject prefix: `gh api repos/<owner>/<repo>/actions/oidc/customization/sub` → `sub_claim_prefix`. With GitHub's **immutable subject** it looks like `repo:<owner>@<owner id>/<repo>@<repo id>`, not `repo:<owner>/<repo>`; the trust policy must match it or every job fails with `Not authorized to perform sts:AssumeRoleWithWebIdentity` |
 
 ## instance-role-policy.json: the EC2 instance role
 
