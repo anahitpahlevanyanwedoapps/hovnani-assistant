@@ -1,0 +1,47 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "EcrLoginToken",
+      "Effect": "Allow",
+      "Action": "ecr:GetAuthorizationToken",
+      "Resource": "*"
+    },
+    {
+      "Sid": "PushAndCheckTheTwoAssistantImages",
+      "Effect": "Allow",
+      "Action": [
+        "ecr:BatchCheckLayerAvailability",
+        "ecr:InitiateLayerUpload",
+        "ecr:UploadLayerPart",
+        "ecr:CompleteLayerUpload",
+        "ecr:PutImage",
+        "ecr:BatchGetImage",
+        "ecr:GetDownloadUrlForLayer",
+        "ecr:DescribeImages"
+      ],
+      "Resource": [
+        "arn:aws:ecr:<DEPLOY_REGION>:<ACCOUNT_ID>:repository/hovnani-assistant-backend",
+        "arn:aws:ecr:<DEPLOY_REGION>:<ACCOUNT_ID>:repository/hovnani-assistant-frontend"
+      ]
+    },
+    {
+      "Sid": "RunShellScriptOnTheAssistantInstanceOnly",
+      "Effect": "Allow",
+      "Action": "ssm:SendCommand",
+      "Resource": [
+        "arn:aws:ec2:<DEPLOY_REGION>:<ACCOUNT_ID>:instance/<EC2_INSTANCE_ID>",
+        "arn:aws:ssm:<DEPLOY_REGION>::document/AWS-RunShellScript"
+      ]
+    },
+    {
+      "Sid": "ReadTheResultOfTheDeployCommandAndTheAgentStatus",
+      "Effect": "Allow",
+      "Action": [
+        "ssm:GetCommandInvocation",
+        "ssm:DescribeInstanceInformation"
+      ],
+      "Resource": "*"
+    }
+  ]
+}

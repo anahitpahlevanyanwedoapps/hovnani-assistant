@@ -1,9 +1,9 @@
 ---
 name: deploy-aws
-description: Build, run, release, deploy, roll back or troubleshoot the Hovnani Assistant: local Docker Compose, and the GitHub Actions pipeline (version tag -> CI -> CloudFormation app stack (EC2, Elastic IP, security group, instance role, ECR, backup bucket) -> ECR -> SSM Run Command -> EC2, settings from the GitHub secret BACKEND_ENV encrypted for the instance, plain HTTP on port 80 for now, optional Caddy HTTPS later, SQLite backups to S3). Use whenever a task touches Dockerfiles, docker-compose*.yml, frontend/nginx.conf, .github/workflows/, deploy/ (cloudformation/, deploy.sh, bootstrap-ec2.sh, backup-sqlite.sh, iam/, Caddyfile), .github/scripts/, backend/.env.production.example, or asks to release, deploy, roll back, change infrastructure or the instance type, change a production setting, add HTTPS, check production, back up or restore the database.
+description: Build, run, release, deploy, roll back or troubleshoot the Hovnani Assistant: local Docker Compose, and the GitHub Actions pipeline (version tag -> CI -> ECR -> SSM Run Command -> one t2.micro EC2 instance created by hand, settings from the GitHub secret BACKEND_ENV encrypted for the instance, plain HTTP on port 80 for now, optional Caddy HTTPS later, SQLite backups to S3). Use whenever a task touches Dockerfiles, docker-compose*.yml, frontend/nginx.conf, .github/workflows/, deploy/ (deploy.sh, bootstrap-ec2.sh, backup-sqlite.sh, iam/, Caddyfile), .github/scripts/, backend/.env.production.example, or asks to release, deploy, roll back, replace the instance, change a production setting, add HTTPS, check production, back up or restore the database.
 ---
 
-# Deploying the Assistant (GitHub Actions -> CloudFormation -> ECR -> SSM -> EC2)
+# Deploying the Assistant (GitHub Actions -> ECR -> SSM -> EC2)
 
 The full guide is `docs/deploy-aws.md` (one-time AWS + GitHub setup, release, rollback, settings, backups,
 troubleshooting). Read it first, together with the files the task touches. This skill says which path to follow
@@ -14,21 +14,14 @@ HTTPS (Caddy) is prepared in `docker-compose.https.yml`; `deploy.sh` turns it on
 settings (`BACKEND_ENV`) contain `DOMAIN` and `ACME_EMAIL`.
 
 ```
-deploy/cloudformation/bootstrap.yml (ONCE, a person): OIDC provider, execution role, boundary, deploy role
-
-git push origin vX.Y.Z -> deploy.yml: test (= ci.yml)
-  -> infra (tag pushes only): .github/scripts/cfn-deploy.sh: change set of deploy/cloudformation/app.yml on stack
-     hovnani-assistant via vars.CFN_EXECUTION_ROLE_ARN (create / update / no-op), ImageId pinned to the running image,
-     refuses Instance/ElasticIp replacement unless vars.ALLOW_INSTANCE_REPLACEMENT=true; outputs InstanceId, PublicIp,
-     BackendRepo, FrontendRepo, BackupBucket
-  -> build (OIDC, push to ECR: :vX.Y.Z and :<sha>)
-  -> deploy (environment production; rollback: reads the stack outputs itself): wait until Online in SSM (10 min)
+git push origin vX.Y.Z -> deploy.yml: test (= ci.yml) -> build (OIDC, push to ECR: :vX.Y.Z and :<sha>)
+  -> deploy (environment production) on vars.EC2_INSTANCE_ID: wait until Online in SSM (10 min)
      -> SSM #1: the instance returns its public key (key pair created there on first use)
      -> secret BACKEND_ENV encrypted with it (RSA-OAEP + AES-256): never plain text in SSM history
      -> SSM #2: refresh /opt/hovnani-assistant/{docker-compose*.yml,deploy/} + encrypted settings (inline tar)
      -> deploy/deploy.sh vX.Y.Z: decrypt -> backend.env (600), backup + backup cron,
         ECR pull, compose up -d, /api/health within 90 s, CURRENT_TAG, keep last 3 image tags
-     -> prints http://<PublicIp>
+     -> prints vars.APP_URL
 ```
 
 | What | How |
@@ -57,14 +50,6 @@ git push origin vX.Y.Z -> deploy.yml: test (= ci.yml)
    - Shell scripts: `bash -n deploy/*.sh .github/scripts/*.sh` (and `uvx --from shellcheck-py shellcheck`).
      Workflows: valid YAML (`uvx --from actionlint-py actionlint`); every input used in `run:` goes through `env:`,
      never `${{ inputs.* }}` inline.
-   - CloudFormation (`deploy/cloudformation/*.yml`): `uvx cfn-lint deploy/cloudformation/*.yml`, plus
-     `aws cloudformation validate-template --template-body file://...` if the credentials allow it. For `app.yml`
-     changes, check the "what replaces the instance" table in the guide; an instance replacement = a new empty disk
-     (data restored from S3) and is refused by the pipeline unless `ALLOW_INSTANCE_REPLACEMENT=true`. A new AWS
-     resource type or action in `app.yml` usually needs the execution role in `bootstrap.yml` extended too (a person
-     updates the bootstrap stack before the release). Keep the instance role statements in `app.yml` and
-     `deploy/iam/instance-role-policy.json` the same.
-   - `deploy/bootstrap-ec2.sh` is the user data: its base64 (without comment lines) must stay under 4096 characters.
    - Files bundled by the deploy job (compose files, `deploy/deploy.sh`, `deploy/backup-sqlite.sh`,
      `deploy/Caddyfile`) must stay small (the job fails above 32 KB gzipped). A new server-side file must be added
      to the `tar` list in `deploy.yml`.
@@ -73,22 +58,19 @@ git push origin vX.Y.Z -> deploy.yml: test (= ci.yml)
 3. Update `docs/deploy-aws.md` (and `deploy/iam/README.md`, `README.md` if affected) in the same change.
 
 ### B. One-time setup / first deployment
-Walk the user through "One-time setup" in the guide, one step at a time, waiting for confirmation after each:
-Bedrock model access, the **bootstrap stack** (`deploy/cloudformation/bootstrap.yml` in the CloudFormation console,
-deploy region, `CreateGitHubOidcProvider=false` if the provider exists; outputs `DeployRoleArn`,
-`ExecutionRoleArn`), budget alert, GitHub variables (`AWS_REGION`, `AWS_DEPLOY_ROLE_ARN`, `CFN_EXECUTION_ROLE_ARN`,
-the four `BEDROCK_*` ARN variables, `TARGET_PLATFORM`; optional ones in the guide), `production` environment, tag
-ruleset, the `BACKEND_ENV` environment secret (from `backend/.env.production.example`). Then the first tag: it
-creates the stack (instance, Elastic IP, security group, role, ECR, bucket), waits for SSM, deploys and prints the
-URL. Then `make_admin` on a test account. Moving from the hand-made instance: guide "Moving from the manually
-created instance" (`CREATE_ECR_REPOSITORIES=false`, `CREATE_BACKUP_BUCKET=false`, remove `EC2_INSTANCE_ID`, new IP,
-then terminate the old instance and release its Elastic IP). Remind every time: unencrypted, test accounts only.
+Walk the user through "One-time setup in AWS" and "One-time setup in GitHub" in the guide, one step at a time,
+waiting for confirmation after each: ECR repos, backup bucket,
+instance role (`deploy/iam/instance-role-policy.json` + `AmazonSSMManagedInstanceCore`), security group **port 80
+only**, instance (**t2.micro**, IMDSv2 hop limit 2, `deploy/bootstrap-ec2.sh` as user data, Elastic IP), OIDC
+provider, deploy role (`github-deploy-role-trust.json` + `-policy.json` with the instance id), repository variables
+(`AWS_DEPLOY_ROLE_ARN`, `AWS_REGION`, `EC2_INSTANCE_ID`, `APP_URL`, `TARGET_PLATFORM=linux/amd64`), `production`
+environment, tag ruleset, the `BACKEND_ENV` environment secret (from `backend/.env.production.example`). Then the
+first tag (it waits for SSM), `make_admin` on a test account. Remind every time: unencrypted, test accounts only.
 
-### B2. Infrastructure change (instance type, OS image, security group, Bedrock ARNs, ...)
-Only through `deploy/cloudformation/app.yml` or a GitHub variable + a release, never in the console. Instance type
-or user data = stop/start; OS image / architecture / disk = **replacement** (guide "Replacing the instance": fresh
-backup, `ALLOW_INSTANCE_REPLACEMENT=true` for one release, restore from S3 with a presigned URL, remove the
-variable, delete the old volume). A rollback never changes infrastructure.
+### B2. Replacing the instance
+Guide "Replacing the instance": fresh backup in S3, new t2.micro as in the setup, move the Elastic IP, stop the old
+one, new instance id in the deploy role policy and `EC2_INSTANCE_ID`, deploy the current tag, restore the backup
+with a presigned URL, then terminate the old instance.
 
 ### C. Release
 1. Locally before: `uv run pytest`, `uv run ruff check .`, `npm run lint`, `npm run typecheck`, `docker compose build`.
@@ -99,8 +81,7 @@ variable, delete the old volume). A rollback never changes infrastructure.
    Deploy run's output with them.
 
 ### D. Rollback
-Run the Deploy workflow with the previous tag (`deploy-history.log`). It reuses the images in ECR, no rebuild, and
-does not touch the stack (instance id from the stack outputs).
+Run the Deploy workflow with the previous tag (`deploy-history.log`). It reuses the images in ECR, no rebuild.
 If the bad release ran a migration, restore the backup `deploy.sh` took before it (guide "Backups") first.
 
 ### E. Change a production setting
@@ -108,8 +89,8 @@ Edit the environment secret `BACKEND_ENV` (paste the full text again), then run 
 **current** tag.
 
 ### F. Adding HTTPS
-Guide "Adding HTTPS later": DNS A record -> Elastic IP, 443 added to `WebSecurityGroup` in `app.yml` (keep 80),
-`DOMAIN` + `ACME_EMAIL` in `BACKEND_ENV`, `COOKIE_SECURE=true` there, release a new tag, check the certificate
+Guide "Adding HTTPS later": DNS A record -> Elastic IP, open 443 in the security group (keep 80),
+`DOMAIN` + `ACME_EMAIL` in `BACKEND_ENV`, `COOKIE_SECURE=true` there, `APP_URL` = the https URL, redeploy the current tag, check the certificate
 (`docker logs assistant-caddy-1`), redirect and `Secure` cookie.
 
 ### G. Troubleshooting
@@ -117,11 +98,8 @@ Use the table in the guide. Most common:
 | Symptom | Cause |
 |---|---|
 | `Not authorized to perform sts:AssumeRoleWithWebIdentity` | trust policy repo/tag/environment mismatch, OIDC provider missing |
-| infra: `AccessDenied` in stack events | the execution role in `bootstrap.yml` lacks the permission: extend it, a person updates the bootstrap stack |
-| infra: `already exists` (ECR repo / bucket) | exists outside the stack: `CREATE_ECR_REPOSITORIES` / `CREATE_BACKUP_BUCKET=false` |
-| infra: `would replace or remove: Instance` | intended -> guide "Replacing the instance"; else revert the template/variable change |
-| infra: `ROLLBACK_COMPLETE` | first creation failed: read Events, fix, delete the stack in the console, re-run |
-| deploy: `not online in SSM after 10 minutes` | still booting (re-run), outbound internet, `AmazonSSMManagedInstanceCore` |
+| deploy: `not online in SSM after 10 minutes` | still booting (re-run), outbound internet, `AmazonSSMManagedInstanceCore`, `EC2_INSTANCE_ID` |
+| `AccessDenied` on `ssm:SendCommand` | the deploy role policy still has the old instance id |
 | `not healthy after 90s` | backend logs in the job output: settings validation, migration, data dir not owned by 10001 |
 | login doesn't stick | `COOKIE_SECURE` must be `false` on http, `true` after HTTPS |
 | answers "not covered", `NoCredentialsError` / `AccessDenied` in logs | instance role, IMDS hop limit 2, Bedrock statements vs ids |
@@ -144,14 +122,7 @@ Use the table in the guide. Most common:
 - Nothing is built or edited by hand on the server; every change ships as a tag. Never delete
   `/opt/hovnani-assistant/data`, `backups/`, or (after HTTPS) the `assistant_caddy_data` volume.
 - `deploy.sh` always backs up before `up` (migrations); don't remove that.
-- Infrastructure lives in the stack `hovnani-assistant` (`app.yml`), changed only by a release; never edit its
-  resources in the console. No random or changing names in `app.yml`. Keep `DeletionPolicy: Retain` on the ECR repos
-  and the bucket and `DeleteOnTermination: false` on the instance disk, and keep the replacement guard in
-  `cfn-deploy.sh`. Never set `ALLOW_INSTANCE_REPLACEMENT=true` without a fresh S3 backup and the user's approval.
-- The execution role (`bootstrap.yml`) stays least-privilege: `hovnani-assistant-*` names, the instance-role
-  boundary, allowed instance types, no resource import. Widen it only for what `app.yml` really needs.
-- **Instance type: t2.micro only** (project rule; `AllowedValues` in `app.yml` + `AllowedInstanceTypes` in
-  `bootstrap.yml`). Never suggest or set another type without the user asking.
+- **Instance type: t2.micro only** (project rule). Never suggest or set another type without the user asking.
 - Security group: 80 only now (80 + 443 after HTTPS); never SSH.
 - One backend process (SQLite = one writer): no extra uvicorn workers or replicas.
 - Not live while the emergency texts still have `[TODO: ...]` numbers (a prompt change: `prompt-change` skill).

@@ -21,7 +21,7 @@ assistant/
 | [docs/api-contract.md](docs/api-contract.md) | the HTTP API between frontend and backend |
 | [docs/knowledge-contract.md](docs/knowledge-contract.md) | rules for apps that write to the Knowledge Base |
 | [backend/README.md](backend/README.md) | backend setup, AI graph, settings, guardrails, evaluation |
-| [docs/deploy-aws.md](docs/deploy-aws.md) | CI/CD and deployment: GitHub Actions → CloudFormation (creates/updates the infrastructure) → ECR → SSM → one EC2 instance (plain HTTP for now, HTTPS later), one-time bootstrap stack + GitHub setup, releases, rollback, settings in the GitHub secret `BACKEND_ENV`, backups, local Docker test |
+| [docs/deploy-aws.md](docs/deploy-aws.md) | CI/CD and deployment: GitHub Actions → ECR → SSM → one EC2 t2.micro (plain HTTP for now, HTTPS later), one-time AWS + GitHub setup, releases, rollback, settings in the GitHub secret `BACKEND_ENV`, backups, local Docker test |
 
 Run everything with Docker (repo root): `docker compose up -d --build` → http://localhost:8080. To use real Bedrock
 from your machine add `-f docker-compose.local-aws.yml` (see [docs/deploy-aws.md](docs/deploy-aws.md)).
