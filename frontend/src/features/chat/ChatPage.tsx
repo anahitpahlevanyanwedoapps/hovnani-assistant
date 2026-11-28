@@ -27,6 +27,9 @@ import { UserMenu } from './UserMenu';
 import { useConversations, useMessages, useSendMessage } from './queries';
 
 const SIDEBAR_WIDTH = 280;
+// The model only sees the last 10 messages (backend HISTORY_LIMIT), so in longer chats earlier details get
+// forgotten. From this many messages on, suggest starting a new chat.
+const LONG_CONVERSATION_MESSAGES = 20;
 
 export function ChatPage() {
   const { t, i18n } = useTranslation();
@@ -49,6 +52,13 @@ export function ChatPage() {
   const messages = conversationId ? (messagesQuery.data ?? []) : [];
   const showPending = !!pending && pending.conversationId === conversationId;
   const title = conversations.data?.find((c) => c.id === conversationId)?.title ?? t('app.tagline');
+
+  // Closing the notice hides it until the next message in this conversation
+  const [longNoticeDismissed, setLongNoticeDismissed] = useState<{ cid: string; count: number } | null>(null);
+  const showLongNotice =
+    !!conversationId &&
+    messages.length >= LONG_CONVERSATION_MESSAGES &&
+    !(longNoticeDismissed?.cid === conversationId && longNoticeDismissed.count === messages.length);
 
   // Keep the newest message in view
   const bottomRef = useRef<HTMLDivElement>(null);
@@ -178,6 +188,20 @@ export function ChatPage() {
                 onClose={() => setSendError(null)}
               >
                 {sendError}
+              </Alert>
+            )}
+            {showLongNotice && !sendError && (
+              <Alert
+                severity="info"
+                sx={{ mb: 1.5 }}
+                action={
+                  <Button color="inherit" size="small" onClick={() => navigate('/chat')}>
+                    {t('chat.newChat')}
+                  </Button>
+                }
+                onClose={() => setLongNoticeDismissed({ cid: conversationId, count: messages.length })}
+              >
+                {t('chat.longConversation')}
               </Alert>
             )}
             <Composer value={draft} onChange={setDraft} onSend={() => void send()} busy={sendMutation.isPending} />

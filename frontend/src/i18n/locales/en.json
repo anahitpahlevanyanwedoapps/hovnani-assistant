@@ -94,7 +94,8 @@
     "referralBody": "This question may need personal advice from a doctor or specialist. In an emergency, call 911.",
     "refusal": "I couldn't find information on this topic in my sources.",
     "errorSend": "The message wasn't sent.",
-    "errorLoad": "Couldn't load the conversation."
+    "errorLoad": "Couldn't load the conversation.",
+    "longConversation": "This conversation is getting long, and earlier messages may not be taken into account. For a new topic, start a new chat."
   },
   "feedback": {
     "helpful": "Helpful",
