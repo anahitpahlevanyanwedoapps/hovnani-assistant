@@ -36,8 +36,10 @@ Parameters:
     Description: Name of the app stack the Deploy workflow manages (APP_STACK in .github/workflows/deploy.yml).
   AllowedInstanceTypes:
     Type: CommaDelimitedList
-    Default: t2.micro,t3.micro,t3.small,t4g.micro,t4g.small
-    Description: Instance types the app stack may launch (a bad template can't start expensive instances).
+    Default: t2.micro
+    Description: >-
+      Instance types the app stack may launch (a bad template can't start other instances). Project rule: t2.micro
+      only; widen this together with InstanceType in app.yml.
 
 Conditions:
   CreateOidc: !Equals [!Ref CreateGitHubOidcProvider, "true"]

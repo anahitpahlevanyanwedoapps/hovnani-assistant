@@ -17,12 +17,13 @@ Parameters:
   InstanceType:
     Type: String
     Default: t2.micro
-    Description: Changing it stops and starts the instance (same disk). Must be allowed by the bootstrap stack.
+    AllowedValues: [t2.micro] # project rule: t2.micro only (also enforced by AllowedInstanceTypes in bootstrap.yml)
+    Description: Only t2.micro. Changing the type stops and starts the instance (same disk).
   Architecture:
     Type: String
     Default: x86_64
-    AllowedValues: [x86_64, arm64]
-    Description: x86_64 for t2/t3 (TARGET_PLATFORM linux/amd64), arm64 for t4g (linux/arm64).
+    AllowedValues: [x86_64] # t2 is x86 only: TARGET_PLATFORM linux/amd64
+    Description: x86_64 (t2.micro). TARGET_PLATFORM must be linux/amd64.
   ImageId:
     Type: String
     Default: ""

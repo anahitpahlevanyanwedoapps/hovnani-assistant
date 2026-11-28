@@ -50,7 +50,7 @@ git push origin vX.Y.Z -> deploy.yml: test (= ci.yml)
    `env_file: !override` (`/opt/hovnani-assistant/backend.env`) and `volumes: !override` (`/opt/hovnani-assistant/data`).
 2. Verify locally:
    - `docker compose build`; for Dockerfile changes also `docker buildx build --platform linux/arm64 backend/`
-     (and `frontend/`): the instance may be a t4g.
+     (and `frontend/`) only if arm ever comes back; today the instance is **t2.micro only** (x86, `linux/amd64`).
    - `docker compose config --quiet` (no root `.env` needed) and
      `ECR_REGISTRY=123456789012.dkr.ecr.us-east-1.amazonaws.com IMAGE_TAG=v0.0.0 docker compose -f docker-compose.yml -f docker-compose.prod.yml config --no-env-resolution`
      (check: no `build`, one env file, the `/opt` volume, port 80).
@@ -150,6 +150,8 @@ Use the table in the guide. Most common:
   `cfn-deploy.sh`. Never set `ALLOW_INSTANCE_REPLACEMENT=true` without a fresh S3 backup and the user's approval.
 - The execution role (`bootstrap.yml`) stays least-privilege: `hovnani-assistant-*` names, the instance-role
   boundary, allowed instance types, no resource import. Widen it only for what `app.yml` really needs.
+- **Instance type: t2.micro only** (project rule; `AllowedValues` in `app.yml` + `AllowedInstanceTypes` in
+  `bootstrap.yml`). Never suggest or set another type without the user asking.
 - Security group: 80 only now (80 + 443 after HTTPS); never SSH.
 - One backend process (SQLite = one writer): no extra uvicorn workers or replicas.
 - Not live while the emergency texts still have `[TODO: ...]` numbers (a prompt change: `prompt-change` skill).

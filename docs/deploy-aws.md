@@ -124,13 +124,13 @@ Re-run the bootstrap stack (Update → replace template) only when `bootstrap.ym
    | `BEDROCK_KNOWLEDGE_BASE_ARN` | `arn:aws:bedrock:<bedrock region>:<account>:knowledge-base/<BEDROCK_KB_ID>` |
    | `BEDROCK_MODEL_ARNS` | comma-separated: `arn:aws:bedrock:<bedrock region>:<account>:inference-profile/<BEDROCK_MODEL_ID>` (+ `ROUTER_MODEL_ID` / `EMERGENCY_MODEL_ID` if different) |
    | `BEDROCK_FOUNDATION_MODEL_ARNS` | comma-separated: `arn:aws:bedrock:*::foundation-model/<model id without us./eu.>` for each model |
-   | `TARGET_PLATFORM` | `linux/amd64` (t2/t3, default) or `linux/arm64` (t4g) |
+   | `TARGET_PLATFORM` | `linux/amd64` (the default; t2.micro is x86 only) |
 
    Optional:
 
    | Variable | Default | When |
    |---|---|---|
-   | `EC2_INSTANCE_TYPE` | `t2.micro` | another type from `AllowedInstanceTypes` (changing it later = stop/start, same disk) |
+   | `EC2_INSTANCE_TYPE` | `t2.micro` | leave unset: **only t2.micro is allowed** (project rule, enforced by `AllowedValues` in `app.yml` and `AllowedInstanceTypes` in `bootstrap.yml`; another type needs both widened) |
    | `BACKUP_BUCKET_NAME` | `hovnani-assistant-backups-<account>` | another name (must start with `hovnani-assistant-`) |
    | `CREATE_ECR_REPOSITORIES` | `true` | `false` if `hovnani-assistant-backend` / `-frontend` already exist outside the stack |
    | `CREATE_BACKUP_BUCKET` | `true` | `false` if the backup bucket already exists outside the stack |
@@ -326,7 +326,7 @@ full history is in Systems Manager → Run Command → Command history. The stac
 | infra: `already exists` for `hovnani-assistant-backend` / the bucket | the resource exists outside the stack: `CREATE_ECR_REPOSITORIES=false` / `CREATE_BACKUP_BUCKET=false` |
 | infra: `The first creation … failed (ROLLBACK_COMPLETE)` | read the reason in CloudFormation → Events, fix it, delete the stack in the console, re-run the job |
 | infra: `This release would replace or remove: Instance …` | intended? [Replacing the instance](#replacing-the-instance-and-restoring-the-data). Not intended? revert the template / variable change |
-| infra: `not supported for instance type` / `architecture` | `TARGET_PLATFORM` / `Architecture` doesn't match the type (t4g = arm64) or the pinned image: that change replaces the instance |
+| infra: `not supported for instance type` / `architecture` | `TARGET_PLATFORM` must be `linux/amd64` (t2.micro is x86 only); `EC2_INSTANCE_TYPE` must be unset or `t2.micro` |
 | deploy: `is not online in SSM after 10 minutes` | new instance still booting (re-run the job), or no outbound internet / role lacks `AmazonSSMManagedInstanceCore` |
 | `AccessDenied` on ECR push / `ssm:SendCommand` | deploy role: repository names, region; the instance must be tagged `Project=hovnani-assistant` |
 | `The secret BACKEND_ENV is empty or missing` | add it as an **environment** secret of `production` (or a repository secret) |
@@ -341,7 +341,7 @@ full history is in Systems Manager → Run Command → Command history. The stac
 | every answer "not covered", logs show `NoCredentialsError` / `AccessDeniedException` | `BEDROCK_*` ARN variables don't match the model / guardrail / KB ids (fix them, release); model access not enabled; IMDS hop limit 2 |
 | `ThrottlingException` | Bedrock quotas (Service Quotas) |
 | backup upload fails | `BACKUP_BUCKET` in `BACKEND_ENV`, instance role `s3:PutObject` on `assistant/*` |
-| t2.micro / t3.micro runs out of memory | 1 GB + 2 GB swap from the bootstrap; if the backend is killed, set `EC2_INSTANCE_TYPE=t3.small` (stop/start) |
+| t2.micro runs out of memory | 1 GB + 2 GB swap from the bootstrap; if the backend is still killed, a bigger type needs the t2.micro-only rule changed (both templates), then a stop/start |
 
 ## Before going live
 
