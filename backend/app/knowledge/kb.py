@@ -4,6 +4,8 @@ KNOWLEDGE_PROVIDER:
   "fake"    = canned Armenian passages for the parenting collection (no AWS)
   "bedrock" = bedrock-agent-runtime Retrieve, ALWAYS filtered by metadata `collection`
 Errors / timeout -> a warning in the log and no passages (the graph then answers "not covered").
+Reranking (RERANK_PROVIDER != "none"): the KB is asked for RETRIEVE_CANDIDATES results and the
+RETRIEVE_MIN_SCORE filter is skipped, because the reranker (app/knowledge/rerank.py) decides what to keep.
 Long questions: Retrieve has a query length limit, so the search query is the END of the question, at most
 RETRIEVE_MAX_QUERY_CHARS (cut at a word boundary). If Retrieve still answers ValidationException, it is
 retried once with RETRY_QUERY_CHARS.
@@ -33,19 +35,29 @@ CHUNK_ID_KEY = "x-amz-bedrock-kb-chunk-id"
 
 @dataclass(frozen=True)
 class SearchResult:
-    passages: list[Passage]  # kept passages (score >= RETRIEVE_MIN_SCORE), best first
+    # kept passages (score >= RETRIEVE_MIN_SCORE), best first; with reranking on: ALL candidates, unfiltered
+    passages: list[Passage]
     failed: bool = False  # the search itself failed (AWS error / timeout)
     query_truncated: bool = False  # the question was too long, only its end was searched
+    candidates: bool = False  # reranking is on: `passages` are unfiltered candidates for the reranker
 
 
 async def search(question: str, collection: str, k: int) -> list[Passage]:
-    """Top-k passages of `collection` for the question, best first, without those below RETRIEVE_MIN_SCORE."""
+    """Top-k passages of `collection` for the question, best first, without those below RETRIEVE_MIN_SCORE
+    (with reranking on: RETRIEVE_CANDIDATES unfiltered candidates, see search_kb)."""
     return (await search_kb(question, collection, k)).passages
 
 
 async def search_kb(question: str, collection: str, k: int) -> SearchResult:
-    """Like search(), but also says whether the search failed (errors are logged, never raised)."""
+    """Like search(), but also says whether the search failed (errors are logged, never raised).
+
+    Reranking off: top `k`, without those below RETRIEVE_MIN_SCORE (unchanged behavior).
+    Reranking on: RETRIEVE_CANDIDATES results, unfiltered (the reranker applies its own threshold).
+    """
     settings = get_settings()
+    reranking = settings.rerank_provider != "none"
+    if reranking:
+        k = settings.retrieve_candidates
     query = search_query(question, settings.retrieve_max_query_chars)
     truncated = query != question.strip()
     try:
@@ -73,17 +85,18 @@ async def search_kb(question: str, collection: str, k: int) -> SearchResult:
             )
         else:
             log.warning("Knowledge Base search failed (%s %s); no passages", type(exc).__name__, code)
-        return SearchResult(passages=[], failed=True, query_truncated=truncated)
+        return SearchResult(passages=[], failed=True, query_truncated=truncated, candidates=reranking)
 
-    kept = [p for p in found if p["score"] >= settings.retrieve_min_score]
+    kept = found if reranking else [p for p in found if p["score"] >= settings.retrieve_min_score]
     log.info(
-        "kb search: collection=%s results=%d kept=%d top_score=%.3f",
+        "kb search: collection=%s results=%d kept=%d top_score=%.3f%s",
         collection,
         len(found),
         len(kept),
         max((p["score"] for p in found), default=0.0),
+        " (rerank candidates, unfiltered)" if reranking else "",
     )
-    return SearchResult(passages=kept, query_truncated=truncated)
+    return SearchResult(passages=kept, query_truncated=truncated, candidates=reranking)
 
 
 def search_query(question: str, max_chars: int) -> str:

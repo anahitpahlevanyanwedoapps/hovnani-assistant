@@ -5,8 +5,9 @@ uv run python -m app.ai.run "How do I help my child sleep?" --lang en
 uv run python -m app.ai.run "Ինչպե՞ս օգնել երեխային քնել" --reply "1–3"
 
 Streams the answer, then prints a summary: status, guard, route, analysis, asked fact / quick replies,
-confidence, passages (title / page / score, not the full text), citations, referral, review flags and
-the prompt version each node used. --reply sends a second message in the same conversation (e.g. a quick
+confidence, passages (title / page / score, not the full text), the rerank order before / after (title,
+page, vector score, rerank score) when reranking ran, citations, referral, review flags and the prompt
+version each node used. --reply sends a second message in the same conversation (e.g. a quick
 reply to the assistant's age question), with the first turn as history.
 """
 
@@ -35,15 +36,34 @@ def summary(final: dict) -> dict:
                 "title": p.get("source_title"),
                 "page": p.get("page"),
                 "score": round(p.get("score", 0), 3),
+                **({"rerank_score": p["rerank_score"]} if p.get("rerank_score") is not None else {}),
             }
             for i, p in enumerate(final.get("passages") or [], start=1)
         ],
+        "rerank": _rerank_summary(final.get("rerank")),
         "citations": final.get("citations"),
         "confidence": compute_confidence(final),
         "referral": final.get("referral"),
         "review_flags": final.get("review_flags") or [],
         "prompt_versions": final.get("prompt_versions") or {},
     }
+
+
+def _rerank_summary(info: dict | None) -> dict | None:
+    if not info:
+        return None
+    return {k: v for k, v in info.items() if k not in ("before", "after")}
+
+
+def print_rerank_order(info: dict | None) -> None:
+    """The candidate order before (vector) and after reranking."""
+    if not info:
+        return
+    for label in ("before", "after"):
+        print(f"\n--- rerank: {label} ({len(info[label])}) ---")
+        for i, p in enumerate(info[label], start=1):
+            rerank = "-" if p["rerank_score"] is None else f"{p['rerank_score']:.3f}"
+            print(f"{i:>2}. {p['title']} p.{p['page']}  vector={p['vector_score']:.3f}  rerank={rerank}")
 
 
 async def run_once(question: str, language: str, history: list[dict]) -> dict:
@@ -66,6 +86,7 @@ async def run_once(question: str, language: str, history: list[dict]) -> dict:
     # printed too.
     if final.get("answer") and (not streamed or final.get("status") == "refused"):
         print(("\n\n--- final answer ---\n" if streamed else "") + final["answer"], end="")
+    print_rerank_order(final.get("rerank"))
     print("\n\n--- result ---")
     print(json.dumps(summary(final), ensure_ascii=False, indent=2))
     return final

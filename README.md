@@ -21,6 +21,7 @@ assistant/
 |---|---|
 | [docs/validation.md](docs/validation.md) | input / output checks, situation analysis, asking for missing information, confidence, failure handling, review flags and feedback, tests, evaluation |
 | [docs/prompt-changes.md](docs/prompt-changes.md) | how prompts are changed and measured; log of every prompt change with eval results |
+| [docs/rerank.md](docs/rerank.md) | the reranking stage between retrieval and answer: providers (`llm`, `bedrock`), settings, failure behavior, decision |
 | [docs/api-contract.md](docs/api-contract.md) | the HTTP API between frontend and backend |
 | [docs/knowledge-contract.md](docs/knowledge-contract.md) | rules for apps that write to the Knowledge Base |
 | [backend/README.md](backend/README.md) | backend setup, AI graph, settings, guardrails, evaluation |

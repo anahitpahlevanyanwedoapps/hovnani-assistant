@@ -53,6 +53,28 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-05 — code change: reranking stage (+ new prompt rerank.md v1)
+
+- **What changed and why:** a `rerank` node between `retrieve` and `answer` ([docs/rerank.md](rerank.md)). With
+  reranking on, the Knowledge Base returns 20 unfiltered candidates, a reranker scores them, and the best 5 with
+  score ≥ `RERANK_MIN_SCORE` (0.1) go to the answer model, numbered in the new order. Motivation: the baseline
+  showed unrelated passages scoring 0.48–0.52, above `RETRIEVE_MIN_SCORE`. Providers: `llm` (a Bedrock chat model,
+  new prompt [`rerank.md`](../backend/app/ai/prompts/rerank.md) **v1**) and `bedrock` (Cohere Rerank 3.5, blocked
+  for now: the AWS account's Marketplace subscription fails for lack of a payment method). Any failure falls back
+  to the vector order (`rerank_error`). New review flags `rerank_error`, `rerank_dropped_all`; confidence uses
+  rerank scores when reranking was used. No existing prompt changed.
+- **Default:** `RERANK_PROVIDER=none`, so the graph behaves exactly as before unless it is switched on.
+- **Results:** `uv run pytest`: 358 passed. No full evaluation and no on / off comparison were run (the project
+  owner decided to skip it; Bedrock throttling made a full run take hours). One manual real-Bedrock check
+  (`app.ai.run`, «Ինչպե՞ս սովորեցնել 2 տարեկանին ինքնուրույն քնել», `llm`): 8 candidates, rerank 1.8 s; the three
+  sleep-guide passages scored 0.85–0.95 (page 2, the "fall asleep alone" passage, moved from 3rd to 2nd),
+  screen-time passages 0.30–0.35; answered with confidence `high`. To measure later:
+  `uv run python eval/run_eval.py --rerank both --delay 5 --retries 3 --backoff 10` (writes
+  `eval/results/<date>_<sha>_rerank-compare.md`).
+- **Side effects:** with `llm`, one extra model call per question (latency + Bedrock quota).
+- **Decision:** kept, off by default; enabled locally with `RERANK_PROVIDER=llm`. Run the comparison before
+  enabling it in production.
+
 ### 2026-12-05 — emergency_hy.md / emergency_en.md v1 → v2: demo wording instead of placeholder numbers
 
 - **What changed and why:** both files lost their `[TODO: … number]` placeholders. Users could see them in the

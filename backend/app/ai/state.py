@@ -1,5 +1,5 @@
 import operator
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Literal, NotRequired, TypedDict
 
 
 def _merge(old: dict | None, new: dict | None) -> dict:
@@ -32,8 +32,13 @@ class ChatState(TypedDict, total=False):
     # set by `clarify_fact`: the fact it asked for and the quick-reply chips offered with the question
     asked_fact: str | None
     quick_replies: list[str] | None
-    # retrieved source chunks, numbered [1], [2]… in this order (see Passage)
+    # retrieved source chunks, numbered [1], [2]… in this order (see Passage); with reranking on, `retrieve`
+    # puts the unfiltered candidates here and `rerank` replaces them with the reranked ones
     passages: list[dict]
+    # set by `rerank` when it ran (RERANK_PROVIDER != none and there were passages): {"used", "provider",
+    # "candidates", "kept", "dropped", "error", "latency_ms", "before", "after"}; before / after = the order
+    # as [{"id", "title", "page", "vector_score", "rerank_score"}] (for run.py and the evaluation)
+    rerank: dict | None
     answer: str
     # passages the answer actually cited, in the frontend Citation shape (see Citation)
     citations: list[dict]
@@ -71,7 +76,11 @@ class Passage(TypedDict):
     page: int | None
     collection: str
     url: str | None
-    score: float  # relevance 0..1
+    score: float  # vector relevance 0..1 from the Knowledge Base (never replaced by the rerank score)
+    # set by app/knowledge/rerank.py when reranking is on: the vector score again, and the reranker's score
+    # (None when the vector-order fallback was used). Never sent to the frontend (not in Citation).
+    vector_score: NotRequired[float]
+    rerank_score: NotRequired[float | None]
 
 
 class Citation(TypedDict):
@@ -110,6 +119,8 @@ ReviewFlag = Literal[
     "retrieval_error",  # Knowledge Base search failed (the user got "not covered")
     "retrieval_weak",  # best passage score < RETRIEVE_MIN_SCORE + 0.15
     "retrieval_query_truncated",  # long question: only its end was used as the search query (informational)
+    "rerank_error",  # reranking failed (timeout / AWS error / bad response); the vector order was used
+    "rerank_dropped_all",  # candidates found, none passed RERANK_MIN_SCORE (the user got "not covered")
     "no_citations",  # passages were given but the answer cites none
     "language_mismatch",  # the answer seems to be in another language
     "output_blocked",  # the answer guardrail blocked the answer (fallback text shown)

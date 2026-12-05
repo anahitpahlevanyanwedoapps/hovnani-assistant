@@ -51,7 +51,7 @@ async def test_age_question_follows_language() -> None:
 async def test_same_question_with_age_is_answered() -> None:
     visited, final = await run_graph({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
     assert "clarify_fact" not in visited
-    assert visited[-3:] == ["retrieve", "answer", "output_check"]
+    assert visited[-4:] == ["retrieve", "rerank", "answer", "output_check"]
     assert final["citations"]
     assert final.get("asked_fact") is None
 
@@ -61,7 +61,7 @@ async def test_quick_reply_answers_the_original_question(reply: str) -> None:
     history = [{"role": "user", "content": SLEEP_HY}, ASKED_AGE]
     visited, final = await run_graph({"question": reply, "language": "hy", "history": history})
     assert "clarify_fact" not in visited
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
     assert final["question"] == SLEEP_HY  # the previous question is answered
     assert final["collection"] == "parenting"
     assert final["analysis"]["age_group"] == "toddler"

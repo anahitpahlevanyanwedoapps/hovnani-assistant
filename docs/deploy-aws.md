@@ -89,6 +89,14 @@ doing this needs IAM, EC2, ECR and S3 rights; it does **not** need SSM or CloudF
    an instance profile with the same name containing the role.
 4. **Bedrock model access**: the model is enabled in the Bedrock region (and the regions a `us.`/`eu.` profile
    routes to).
+   Only with `RERANK_PROVIDER=bedrock`: also **Cohere Rerank 3.5** (`cohere.rerank-v3-5:0`; available in us-east-1,
+   us-west-2, eu-central-1, ca-central-1, ap-northeast-1). The policy's two rerank statements (`bedrock:Rerank` on
+   `*`, as AWS requires, and `bedrock:InvokeModel` on the rerank model) are needed for it; your **local IAM user**
+   (eval runs, `docker-compose.local-aws.yml`) needs the same two. Cohere is a Marketplace model: whoever enables
+   it the first time needs `aws-marketplace:ViewSubscriptions` / `aws-marketplace:Subscribe` (an admin in the
+   console, not the instance role). Without access, every rerank call is AccessDenied: the app logs a hint, uses
+   the vector order and flags `rerank_error`. `RERANK_PROVIDER=llm` needs none of this: it calls the router /
+   answer model, which the policy already allows.
 5. **Security group** `hovnani-assistant-web`: inbound **TCP 80** from `0.0.0.0/0` (and `::/0`) **only**. No 443
    until HTTPS, **no 22** (nothing logs in on the server). Outbound: all.
 6. **EC2 instance**: **t2.micro** (project rule: no other type; x86 → `TARGET_PLATFORM=linux/amd64`), Amazon Linux

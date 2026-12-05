@@ -69,7 +69,7 @@ def test_age_groups() -> None:
 
 async def test_question_runs_analyze_before_retrieve() -> None:
     visited, final = await run_graph({"question": "Իմ 3 տարեկանը չի ուզում քնել", "language": "hy"})
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
     assert final["analysis"]["child_age"] == 3.0
     assert final["analysis"]["age_group"] == "preschool"
     assert final["prompt_versions"]["analyze"] == "v1"

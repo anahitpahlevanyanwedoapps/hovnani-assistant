@@ -25,7 +25,7 @@ async def test_normal_question_is_answered() -> None:
     assert final["collection"] == "parenting"  # fake router: "քնել" is a parenting keyword
     # fake KB passages [1] [2], cited by the fake LLM answer
     assert [c["id"] for c in final["citations"]] == ["fake-parenting-sleep-1", "fake-parenting-sleep-2"]
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
 
 
 @pytest.mark.parametrize("question", ["", "   ", "ա" * 2001])
@@ -94,6 +94,7 @@ def test_graph_has_expected_nodes() -> None:
         "analyze",
         "clarify_fact",
         "retrieve",
+        "rerank",
         "answer",
         "output_check",
         "refuse",

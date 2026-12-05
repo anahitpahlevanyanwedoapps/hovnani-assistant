@@ -336,3 +336,160 @@ async def test_other_errors_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> 
     monkeypatch.setattr(run_eval, "graph", Broken())
     result = await run_eval.run_case(case(**GREETING), run=1, retries=2, backoff=0)
     assert Broken.calls == 1 and result.attempts == 1 and not result.throttled and result.error
+
+
+# ---------- reranking metrics and comparison ----------
+
+SLEEP_P2 = {"title": "Երեխայի քնի ուղեցույց", "page": 2}
+
+
+def test_source_rank_and_retrieval_metrics() -> None:
+    passages = [
+        {"source_title": "Զայրույթի պոռթկումներ", "page": None, "text": "abc"},
+        {"source_title": "Երեխայի քնի ուղեցույց", "page": 2, "text": "defgh"},
+    ]
+    assert run_eval.source_rank([SLEEP_P2], passages, "source_title") == 2
+    assert run_eval.source_rank([{"title": "Other"}], passages, "source_title") is None
+
+    final = {**FINAL, "passages": passages, "prompt_versions": {"answer": "v1"}}
+    m = run_eval.retrieval_metrics(case(sources=[SLEEP_P2]), final, top_n=5)
+    assert (m["rank"], m["hit_at_1"], m["hit_at_n"], m["rr"]) == (2, False, True, 0.5)
+    assert (m["context_passages"], m["context_chars"]) == (2, 8)
+    assert m["rerank_called"] is False and m["rank_candidates"] is None
+
+    not_covered = run_eval.retrieval_metrics(case(sources=[]), {**FINAL, "passages": []}, top_n=5)
+    assert not_covered["rr"] is None and not_covered["context_passages"] is None  # answer model didn't run
+
+
+def test_retrieval_metrics_with_rerank_info() -> None:
+    final = {
+        **FINAL,
+        "passages": [{"source_title": "Երեխայի քնի ուղեցույց", "page": 2, "text": "x", "rerank_score": 0.9}],
+        "rerank": {
+            "provider": "bedrock",
+            "used": True,
+            "latency_ms": 120,
+            "before": [
+                {"title": "Զայրույթի պոռթկումներ", "page": None},
+                {"title": "Երեխայի քնի ուղեցույց", "page": 1},
+                {"title": "Երեխայի քնի ուղեցույց", "page": 2},
+            ],
+        },
+        "review_flags": [],
+    }
+    m = run_eval.retrieval_metrics(case(sources=[SLEEP_P2]), final, top_n=5)
+    assert m["rank"] == 1 and m["rank_candidates"] == 3
+    assert m["rerank_called"] and m["rerank_used"] and m["rerank_latency_ms"] == 120
+
+
+def _result(case_id: str, passed: bool, rr: float | None, **metrics) -> object:
+    checks = dict.fromkeys(run_eval.CHECKS)
+    checks["status_ok"] = passed
+    return run_eval.Result(
+        case_id,
+        1,
+        passed,
+        checks,
+        1.0,
+        actual={"status": "answered", "passages": [], "citations": [], "rerank": None},
+        expected={"status": "answered", "sources": [SLEEP_P2]},
+        metrics={"rr": rr, "hit_at_1": rr == 1.0, "hit_at_n": bool(rr), **metrics},
+    )
+
+
+def test_case_change_prefers_pass_fail_then_rank() -> None:
+    assert run_eval.case_change(_result("a", False, 1.0), _result("a", True, 0.5)) == 1
+    assert run_eval.case_change(_result("a", True, 0.5), _result("a", False, 1.0)) == -1
+    assert run_eval.case_change(_result("a", True, 0.5), _result("a", True, 1.0)) == 1
+    assert run_eval.case_change(_result("a", True, 1.0), _result("a", True, 0.5)) == -1
+    assert run_eval.case_change(_result("a", True, None), _result("a", True, None)) == 0
+
+
+def test_comparison_report(tmp_path: Path) -> None:
+    off = [_result("better", False, 0.5), _result("worse", True, 1.0), _result("same", True, 1.0)]
+    on = [
+        _result("better", True, 1.0, rerank_called=True),
+        _result("worse", True, 0.5, rerank_called=True),
+        _result("same", True, 1.0, rerank_called=True, rerank_error=True),
+    ]
+    throttled = _result("skip", True, 1.0)
+    throttled.throttled = True
+    providers = {
+        "retrieve_top_k": 5,
+        "retrieve_min_score": 0.3,
+        "rerank": "bedrock (cohere.rerank-v3-5:0)",
+        "retrieve_candidates": 20,
+        "rerank_top_n": 5,
+        "rerank_min_score": 0.1,
+    }
+    meta = {
+        "started": "2026-12-05 12:00",
+        "git": {"sha": "abc1234", "dirty": False},
+        "cases": 4,
+        "repeat": 1,
+        "providers_off": providers,
+        "providers_on": providers,
+        "prompt_versions": {"system_hy.md": "v1"},
+    }
+    path = tmp_path / "compare.md"
+    compared = run_eval.write_comparison(path, meta, [*off, throttled], [*on, _result("skip", True, 1.0)])
+    text = path.read_text(encoding="utf-8")
+    assert "| metric | off | on | change |" in text
+    assert "| MRR (expected source) | 0.833 | 0.833 | 0 |" in text
+    assert "| retrieval_hit@1 % | 66.7 | 66.7 | 0 |" in text
+    assert "| pass rate % | 66.7 | 100.0 | +33.3 pp |" in text
+    assert "## Improved with reranking (1)" in text and "#### better" in text
+    assert "## Worse with reranking (1)" in text and "#### worse" in text
+    assert "excluded (throttled in one mode): skip" in text
+    assert "1: same (vector order used)" in text
+    assert "3 rerank call(s)" in text and "per query" in text
+    assert compared["on"]["retrieval"]["rerank_errors"] == 1
+
+
+def test_apply_rerank_mode(monkeypatch: pytest.MonkeyPatch) -> None:
+    from app.core.settings import get_settings
+
+    settings = get_settings()
+    monkeypatch.setattr(settings, "rerank_provider", "none")
+    monkeypatch.setattr(settings, "knowledge_provider", "fake")
+    run_eval.apply_rerank_mode("on")
+    assert settings.rerank_provider == "fake"  # fake KB: never AWS
+    run_eval.apply_rerank_mode("off")
+    assert settings.rerank_provider == "none"
+    monkeypatch.setattr(settings, "knowledge_provider", "bedrock")
+    monkeypatch.setattr(settings, "aws_region", "us-east-1")
+    monkeypatch.setattr(settings, "rerank_model_arn", "")
+    monkeypatch.setattr(run_eval, "_CONFIGURED_RERANK", "none")
+    run_eval.apply_rerank_mode("on")
+    assert settings.rerank_provider == "llm"  # default when .env doesn't pick bedrock / llm
+    run_eval.apply_rerank_mode("on", "bedrock")
+    assert settings.rerank_provider == "bedrock"
+    assert settings.rerank_model_arn == "arn:aws:bedrock:us-east-1::foundation-model/cohere.rerank-v3-5:0"
+    monkeypatch.setattr(run_eval, "_CONFIGURED_RERANK", "bedrock")
+    run_eval.apply_rerank_mode("on")
+    assert settings.rerank_provider == "bedrock"  # the configured one
+
+
+async def test_both_modes_with_fake_providers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    from app.core.settings import get_settings
+
+    monkeypatch.setattr(get_settings(), "rerank_provider", "none")
+    monkeypatch.setattr(get_settings(), "rerank_min_score", 0.0)
+    sleep_case = run_eval.Case(
+        id="sleep",
+        question="Ինչպե՞ս օգնել 2 տարեկան երեխային քնել",
+        language="hy",
+        expected={
+            "status": "answered",
+            "sources": [{"title": "Փորձնական աղբյուր․ Երեկոյան քնի ծես", "page": 1}],
+        },
+    )
+    results = {}
+    for mode in ("off", "on"):
+        run_eval.apply_rerank_mode(mode)
+        results[mode] = await run_eval.run_case(sleep_case, run=1)
+        results[mode].rerank = mode
+    assert results["off"].metrics["rank"] == 1 and not results["off"].actual["rerank"]
+    assert results["on"].actual["rerank"]["provider"] == "fake"
+    assert results["on"].metrics["rerank_called"] is False  # fake: no Bedrock call counted
+    assert results["on"].metrics["context_passages"] == 2

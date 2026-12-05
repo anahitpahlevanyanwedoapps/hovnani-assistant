@@ -8,14 +8,16 @@
                                              --question + collection--------> analyze
                 analyze  --key fact missing (age-dependent, not asked yet)--> clarify_fact -> END
                          --otherwise--------------------------------------------> retrieve
-                retrieve --no passages*--> not_covered -> END
-                         --passages------> answer -> output_check -> END
+                retrieve -> rerank --no passages*--> not_covered -> END
+                                   --passages------> answer -> output_check -> END
 
     * with ALLOW_GENERAL_ANSWERS=true (development only) "no passages" goes to answer (general mode) instead.
 
 guardrails: input checks, our emergency detection (before the guardrail, so an emergency is never blocked),
 Bedrock guardrail on the question. route: intent + collection. Only a real question with a confident
-collection reaches retrieve (Bedrock Knowledge Base, filtered by that collection, read-only). answer: only
+collection reaches retrieve (Bedrock Knowledge Base, filtered by that collection, read-only). rerank:
+reorders the candidates with a reranker model and keeps the best RERANK_TOP_N (pass-through with
+RERANK_PROVIDER=none; on failure the vector order). answer: only
 from the numbered passages, with [n] citations. converse / clarify: short LLM replies without the Knowledge
 Base. analyze: text situation analysis of a question (age / grade, context, already tried, urgency,
 search query) before the search. clarify_fact: asks ONCE for a missing child age / grade with quick
@@ -39,6 +41,7 @@ from app.ai.nodes.not_covered import not_covered
 from app.ai.nodes.off_topic import off_topic
 from app.ai.nodes.output_check import output_check
 from app.ai.nodes.refuse import refuse
+from app.ai.nodes.rerank import rerank
 from app.ai.nodes.retrieve import retrieve
 from app.ai.nodes.route import route
 from app.ai.state import ChatState
@@ -68,7 +71,7 @@ def _after_analyze(state: ChatState) -> str:
     return "clarify_fact" if fact_to_ask(state) else "retrieve"
 
 
-def _after_retrieve(state: ChatState) -> str:
+def _after_rerank(state: ChatState) -> str:
     if state.get("passages") or get_settings().allow_general_answers:
         return "answer"
     return "not_covered"
@@ -86,6 +89,7 @@ def build_graph() -> CompiledStateGraph:
     builder.add_node("analyze", analyze)
     builder.add_node("clarify_fact", clarify_fact)
     builder.add_node("retrieve", retrieve)
+    builder.add_node("rerank", rerank)
     builder.add_node("not_covered", not_covered)
     builder.add_node("answer", answer)
     builder.add_node("output_check", output_check)
@@ -100,7 +104,8 @@ def build_graph() -> CompiledStateGraph:
     builder.add_edge("converse", "output_check")
     builder.add_edge("clarify", "output_check")
     builder.add_edge("off_topic", END)
-    builder.add_conditional_edges("retrieve", _after_retrieve, ["answer", "not_covered"])
+    builder.add_edge("retrieve", "rerank")
+    builder.add_conditional_edges("rerank", _after_rerank, ["answer", "not_covered"])
     builder.add_edge("not_covered", END)
     builder.add_edge("answer", "output_check")
     builder.add_edge("output_check", END)

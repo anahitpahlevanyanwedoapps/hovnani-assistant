@@ -109,7 +109,7 @@ async def test_failed_llm_check_with_ordinary_question_continues(
 ) -> None:
     llm_emergency_check.setattr(emergency_node, "_llm_check", _llm_down)
     visited, final = await run_graph({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
     assert final["status"] == "answered"
     assert final["review_flags"] == ["emergency_check_error"]
 

@@ -67,8 +67,8 @@ START → guardrails ─┬─ block     → refuse → END
                                           ├─ off_topic / no collection    → off_topic → END
                                           └─ question + collection        → analyze ─┬─ key fact missing** → clarify_fact → END
                                                                                      └─ otherwise         → retrieve
-                retrieve ─┬─ no passages* → not_covered → END
-                          └─ passages     → answer → output_check → END
+                retrieve → rerank ─┬─ no passages* → not_covered → END
+                                   └─ passages     → answer → output_check → END
 ```
 \* With `ALLOW_GENERAL_ANSWERS=true` (**development only**), "no passages" goes to `answer` in general mode.
 \*\* The collection's required fact (child age / grade) is missing, the answer depends on it, and it was not asked
@@ -90,7 +90,8 @@ passages. Greetings, "what can you do?", vague messages and unrelated questions 
 | `off_topic` | fixed `hy` / `en` text: "I can help with questions about parenting and school…" (no model call) |
 | `analyze` | text **situation analysis** of a question: child age / age group / grade, topic, context, already tried, goal, urgency, whether the answer depends on the age, missing facts, and an Armenian search query |
 | `clarify_fact` | asks ONCE for the missing child age or grade, with quick replies; fixed text, no model call, no search |
-| `retrieve` | searches the Bedrock Knowledge Base **filtered by that collection** with the analysis' search query (else the question), keeps passages with score ≥ `RETRIEVE_MIN_SCORE` |
+| `retrieve` | searches the Bedrock Knowledge Base **filtered by that collection** with the analysis' search query (else the question), keeps passages with score ≥ `RETRIEVE_MIN_SCORE`. With reranking on: `RETRIEVE_CANDIDATES` candidates, unfiltered |
+| `rerank` | reorders the candidates with a reranker (Bedrock Rerank with Cohere Rerank 3.5, or a Bedrock chat model scoring each candidate) and keeps the best `RERANK_TOP_N` with score ≥ `RERANK_MIN_SCORE`; passages are numbered `[n]` after it. Pass-through with `RERANK_PROVIDER=none`; on any error the vector order (flag `rerank_error`). See [docs/rerank.md](../docs/rerank.md) |
 | `not_covered` | a real question with no matching passages: "I couldn't find this in my sources" (+ the collection's specialist), `status = "refused"` |
 | `answer` | answers **only from the numbered passages** with `[n]` markers, adapted to the "Situation" (age group, what was already tried); the markers used become `citations` |
 | `output_check` | on every LLM-written reply (answer, converse, clarify): Bedrock guardrail (block → fallback, mask → masked), then our language and sources checks (logged), then the **confidence** |
@@ -183,6 +184,10 @@ Every AWS-backed part has a fake provider, so development and tests run without 
 | `BEDROCK_KB_ID` | – | knowledge base id |
 | `RETRIEVE_TOP_K` | `5` | passages per search |
 | `RETRIEVE_MIN_SCORE` | `0.3` | minimum relevance (0..1) |
+| `RERANK_PROVIDER` | `none` | `none` (vector order) / `fake` (word overlap, no AWS) / `bedrock` (Bedrock Rerank, Cohere) / `llm` (a Bedrock chat model scores the candidates, `prompts/rerank.md`); see [docs/rerank.md](../docs/rerank.md) |
+| `RERANK_MODEL_ID` | `ROUTER_MODEL_ID`, else `BEDROCK_MODEL_ID` | chat model for `RERANK_PROVIDER=llm` |
+| `RERANK_MODEL_ARN` | Cohere Rerank 3.5 in `AWS_REGION` | `arn:aws:bedrock:<region>::foundation-model/cohere.rerank-v3-5:0` when empty |
+| `RETRIEVE_CANDIDATES`, `RERANK_TOP_N`, `RERANK_MIN_SCORE`, `RERANK_TIMEOUT_SECONDS` | `20`, `5`, `0.1`, `6` | candidates asked from the KB, passages kept, minimum rerank score, timeout of the Rerank call |
 | `ALLOW_GENERAL_ANSWERS` | `false` | `true` = general answer when nothing is found. **Development only**; production refuses it |
 | `GUARDRAIL_PROVIDER`, `BEDROCK_GUARDRAIL_ID`, `BEDROCK_GUARDRAIL_VERSION` | `none` | see [Guardrails](#guardrails) |
 | `EMERGENCY_PROVIDER`, `EMERGENCY_MODEL_ID`, `GUARDRAIL_TIMEOUT_SECONDS` | `fake` | see [Guardrails](#guardrails) |
@@ -197,6 +202,8 @@ Never put access keys in code or `.env`.
 | `bedrock:Retrieve` | the knowledge base (`arn:aws:bedrock:<region>:<account>:knowledge-base/<id>`) |
 | `bedrock:InvokeModel`, `bedrock:InvokeModelWithResponseStream` | the answer, router and emergency models (inference profile **and** the foundation models it routes to) |
 | `bedrock:ApplyGuardrail` | the guardrail (`arn:aws:bedrock:<region>:<account>:guardrail/<id>`) |
+| `bedrock:Rerank` (only with `RERANK_PROVIDER=bedrock`) | `*` (the action has no resource type) |
+| `bedrock:InvokeModel` (only with `RERANK_PROVIDER=bedrock`) | the rerank model (`arn:aws:bedrock:<region>::foundation-model/cohere.rerank-v3-5:0`) |
 
 **No S3 permissions are needed.** The Knowledge Base reads the bucket with its own service role.
 

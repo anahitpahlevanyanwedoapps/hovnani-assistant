@@ -50,6 +50,7 @@ and every fallback leaves a **review flag** on the saved answer.
 | Input guardrail | 5 s, 2 attempts | question **allowed** (fail-open: a technical error never blocks a parent) | `guardrail_error` |
 | Router (LLM) | 5 s | keyword routing | `router_fallback` |
 | Knowledge Base `Retrieve` | 8 s, 2 attempts | `ValidationException` (e.g. query too long) → **one retry with the last 500 characters**; any other error, or the retry failing → no passages → "not covered" | `retrieval_error` (+ `retrieval_query_truncated` if shortened) |
+| Rerank (`RERANK_PROVIDER=bedrock` or `llm`, off by default) | `RERANK_TIMEOUT_SECONDS` (6 s) | timeout, throttling, AccessDenied, validation error, a wrong-sized result (`llm`: not exactly one score per candidate) → the **vector order** is used (first `RERANK_TOP_N` candidates ≥ `RETRIEVE_MIN_SCORE`, i.e. the old behavior); AccessDenied logs a hint about `bedrock:Rerank` / model access | `rerank_error` |
 | Converse / clarify model | — | fixed greeting / clarifying text | — |
 | Output guardrail | 5 s, 2 attempts | answer kept unchecked | `output_guardrail_error` |
 | **Answer model / whole graph** | **60 s** for the whole answer | the request fails **and the saved question is removed** (and the conversation, if this request created it), so the user can simply retry | — (nothing saved) |
@@ -80,8 +81,10 @@ user sees. They are saved with the assistant message and shown **only to admins*
 | `high_urgency` | analysis rated the situation urgent (not an emergency); specialist referral added |
 | `asked_for_info` | the assistant asked once for a missing child age / grade (informational) |
 | `retrieval_error` | the Knowledge Base search failed; the user got "not covered" |
-| `retrieval_weak` | the best passage scored < `RETRIEVE_MIN_SCORE` + 0.15 |
+| `retrieval_weak` | the best passage scored < `RETRIEVE_MIN_SCORE` + 0.15 (with reranking used: best rerank score < `RERANK_MIN_SCORE` + 0.15) |
 | `retrieval_query_truncated` | a long question was searched with its end only (informational) |
+| `rerank_error` | reranking failed (timeout, throttling, AccessDenied, validation error, wrong result count); the vector order was used |
+| `rerank_dropped_all` | the Knowledge Base found candidates, but the reranker scored all of them below `RERANK_MIN_SCORE`; the user got "not covered" |
 | `no_citations` | passages were given but the answer cites none |
 | `language_mismatch` | the answer seems to be in another language |
 | `output_blocked` | the answer guardrail blocked the answer; the fallback text was shown |
@@ -190,6 +193,9 @@ message and shown under the answer:
 | `low` | weak scores (< `RETRIEVE_MIN_SCORE` + 0.15), an unsure router, or passages given but none cited | "Weak match — may be incomplete" |
 | `none` | not covered, refused, blocked, off-topic, no sources | "Not in my sources" |
 | `null` | small talk, about, clarifying or age / grade question, emergency | nothing |
+
+When the reranker's scores were used ([rerank.md](rerank.md)), the cited passages' **rerank** score replaces the
+vector score: `high` = 2+ cited and best rerank score ≥ 0.5, `low` = best < `RERANK_MIN_SCORE` + 0.15 (to tune).
 
 ## 8. Known limitations
 

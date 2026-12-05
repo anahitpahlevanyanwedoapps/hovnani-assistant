@@ -127,6 +127,8 @@ export const REVIEW_FLAGS = [
   'retrieval_error',
   'retrieval_weak',
   'retrieval_query_truncated',
+  'rerank_error',
+  'rerank_dropped_all',
   'no_citations',
   'language_mismatch',
   'output_blocked',

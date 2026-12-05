@@ -37,7 +37,8 @@ async def test_input_guardrail_error_allows_the_question(monkeypatch: pytest.Mon
     monkeypatch.setattr(guardrails_node, "apply_guardrail", _raise)
     visited, final = await run_graph({"question": SLEEP_QUESTION, "language": "hy"})
     assert final["guard"] == {"decision": "allow", "reason": "guardrail_error", "filters": []}
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]  # fail-open
+    # fail-open
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
     assert final["status"] == "answered"
     assert final["review_flags"] == ["guardrail_error"]
 
@@ -56,7 +57,7 @@ async def test_emergency_check_error_continues_normally(monkeypatch: pytest.Monk
     monkeypatch.setattr(emergency_node, "keyword_check", _raise_sync)
     visited, final = await run_graph({"question": SLEEP_QUESTION, "language": "hy"})
     assert final["guard"]["decision"] == "allow"
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
     assert final["status"] == "answered"
     assert final["review_flags"] == ["emergency_check_error"]
 
@@ -81,7 +82,7 @@ async def test_router_error_uses_keyword_fallback(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(route_node, "_llm_route", _raise)
     visited, final = await run_graph({"question": SLEEP_QUESTION, "language": "hy"})
     assert final["collection"] == "parenting"  # what the keyword router picks
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
     assert final["status"] == "answered"
     assert final["review_flags"] == ["router_fallback"]
 
@@ -98,7 +99,7 @@ async def test_knowledge_base_error_is_not_covered(monkeypatch: pytest.MonkeyPat
     llm = FakeLLM("must not be called")
     monkeypatch.setattr(answer_node, "get_llm", lambda: llm)
     visited, final = await run_graph({"question": SLEEP_QUESTION, "language": "hy"})
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "not_covered"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "not_covered"]
     assert final["status"] == "refused"
     assert final["answer"].startswith(NOT_FOUND["hy"])
     assert final["review_flags"] == ["retrieval_error", "not_covered"]

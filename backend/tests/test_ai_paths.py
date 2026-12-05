@@ -153,7 +153,7 @@ async def test_question_without_passages_is_not_covered_with_specialist(
     forbid_answer_model(monkeypatch)
     # routed to "school"; the fake Knowledge Base only has parenting passages
     visited, final = await run_graph({"question": "Երեխաս չի ուզում դպրոց գնալ", "language": "hy"})
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "not_covered"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "not_covered"]
     assert final["collection"] == "school"
     assert final["passages"] == []
     assert final["status"] == "refused"
@@ -177,7 +177,7 @@ def test_not_covered_keeps_an_existing_medical_referral() -> None:
 
 async def test_question_with_passages_is_answered_with_citations() -> None:
     visited, final = await run_graph({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
-    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
     assert final["collection"] == "parenting"
     assert final["status"] == "answered"
     assert final["answer"] == FAKE_ANSWER  # both [1] and [2] match a passage, so nothing is removed

@@ -36,6 +36,18 @@
       "Resource": "arn:aws:bedrock:<REGION>:<ACCOUNT_ID>:knowledge-base/<KNOWLEDGE_BASE_ID>"
     },
     {
+      "Sid": "RerankKnowledgeBaseResultsOnlyWhenRerankProviderIsBedrock",
+      "Effect": "Allow",
+      "Action": "bedrock:Rerank",
+      "Resource": "*"
+    },
+    {
+      "Sid": "InvokeTheRerankModel",
+      "Effect": "Allow",
+      "Action": "bedrock:InvokeModel",
+      "Resource": "arn:aws:bedrock:<REGION>::foundation-model/cohere.rerank-v3-5:0"
+    },
+    {
       "Sid": "EcrLoginToken",
       "Effect": "Allow",
       "Action": "ecr:GetAuthorizationToken",

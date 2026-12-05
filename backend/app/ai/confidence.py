@@ -4,6 +4,10 @@
     "medium" 1 cited passage, or only moderate scores
     "low"    weak scores (best < RETRIEVE_MIN_SCORE + 0.15), router low confidence, or passages were
              given but none was cited
+
+When the reranker's scores were used (state["rerank"]["used"]), the cited passages' rerank_score is used
+instead: "high" = 2+ cited and best >= RERANK_HIGH_SCORE, "low" = best < RERANK_MIN_SCORE + 0.15
+(thresholds to tune with the evaluation).
     "none"   not covered / refused / blocked / off-topic / no sources
     None     no source answer was expected: converse (small talk, about), clarify, the age / grade
              question (clarify_fact), emergency
@@ -19,6 +23,8 @@ from app.core.settings import get_settings
 Confidence = Literal["high", "medium", "low", "none"]
 HIGH_MARGIN = 0.2
 WEAK_MARGIN = 0.15  # same as retrieve.WEAK_SCORE_MARGIN ("retrieval_weak")
+RERANK_HIGH_SCORE = 0.5
+RERANK_WEAK_MARGIN = 0.15  # same as nodes/rerank.WEAK_RERANK_MARGIN
 
 
 def compute_confidence(state: dict) -> Confidence | None:
@@ -36,15 +42,23 @@ def compute_confidence(state: dict) -> Confidence | None:
     if not passages:  # off-topic, not covered, search failed, general mode
         return "none"
 
-    scores = {p["id"]: p.get("score", 0.0) for p in passages if p.get("id")}
+    settings = get_settings()
+    reranked = bool((state.get("rerank") or {}).get("used"))
+    if reranked:
+        scores = {p["id"]: p.get("rerank_score") or 0.0 for p in passages if p.get("id")}
+        weak_below = settings.rerank_min_score + RERANK_WEAK_MARGIN
+        high_from = RERANK_HIGH_SCORE
+    else:
+        scores = {p["id"]: p.get("score", 0.0) for p in passages if p.get("id")}
+        weak_below = settings.retrieve_min_score + WEAK_MARGIN
+        high_from = settings.retrieve_min_score + HIGH_MARGIN
     cited = [c for c in state.get("citations") or [] if c.get("id") in scores]
     flags = state.get("review_flags") or []
     if not cited or "router_low_confidence" in flags:
         return "low"
-    min_score = get_settings().retrieve_min_score
     best = max(scores[c["id"]] for c in cited)
-    if best < round(min_score + WEAK_MARGIN, 6):
+    if best < round(weak_below, 6):
         return "low"
-    if len(cited) >= 2 and best >= round(min_score + HIGH_MARGIN, 6):
+    if len(cited) >= 2 and best >= round(high_from, 6):
         return "high"
     return "medium"
