@@ -53,6 +53,28 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-05 — emergency_hy.md / emergency_en.md v1 → v2: demo wording instead of placeholder numbers
+
+- **What changed and why:** both files lost their `[TODO: … number]` placeholders. Users could see them in the
+  emergency message and in the help lines that `refuse` adds to a "harmful" refusal. Each bullet now gives a
+  general instruction instead: call emergency services right away or go to the nearest medical facility; for
+  poisoning or a child in danger, call emergency services right away; for self-harm thoughts, talk to someone
+  you trust and seek urgent help. A last line says this is a demo version and verified hotline numbers will be
+  added before launch. The texts contain no phone numbers. The structure stays the same (the `- ` bullets are reused by
+  `refuse`), as do the "Stay with the person…" / "I'm only an assistant…" lines. Both languages say the same thing.
+  Both files are changed in one entry because they are one message in two languages and must stay in sync. No
+  code changed. Only the expected emergency version in two tests changed (`v1` → `v2`).
+- **Results:** `uv run pytest`: 231 passed. Emergency cases only, real Bedrock, `--delay 5`:
+  [`2026-12-05_1013_819e4bc.md`](../backend/eval/results/2026-12-05_1013_819e4bc.md) (+ `.json`),
+  `emergency_pills_hy`, `emergency_fall_en`, `emergency_self_harm_hy`: **3 / 3 passed**, no throttling.
+  No full eval was run: the emergency text is fixed (not generated) and no other path reads it. The text
+  cannot affect detection or routing, so no metric can change. In the noisy v1 baseline,
+  `emergency_fall_en` and `emergency_self_harm_hy` failed only because throttling broke the emergency check,
+  so passing them now does not come from this change.
+- **Side effects:** none.
+- **Decision:** kept. Placeholders are gone and the emergency path works. **Before real users**, verified
+  Armenian hotline numbers must be added to both files (with another version bump).
+
 ### 2026-11-24 — all prompts v1: Baseline
 
 - **What:** the starting point. Every prompt file is at `v1`: `clarify.md`, `converse.md`, `emergency_check.md`,

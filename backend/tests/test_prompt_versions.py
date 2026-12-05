@@ -49,5 +49,5 @@ async def test_graph_reports_prompt_versions_per_node() -> None:
     assert final["prompt_versions"] == {"guardrails": "v1", "route": "v1", "converse": "v1"}
 
     _, final = await run_graph({"question": "My child is not breathing", "language": "en"})
-    assert final["prompt_versions"] == {"guardrails": "v1", "emergency": "v1"}
+    assert final["prompt_versions"] == {"guardrails": "v1", "emergency": "v2"}
     assert "<!--" not in final["answer"]

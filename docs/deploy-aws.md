@@ -275,8 +275,9 @@ full history is in Systems Manager → Run Command → Command history.
 
 - [ ] **HTTPS is required before real users** ([Adding HTTPS later](#adding-https-later)), with `COOKIE_SECURE=true`.
       Plain HTTP is for test accounts only.
-- [ ] **Emergency numbers filled in**: `backend/app/ai/prompts/emergency_hy.md` and `emergency_en.md` still have
-      `[TODO: …]` placeholders. This is a prompt change, so follow the `prompt-change` skill (bump the version, log it).
+- [ ] **Emergency numbers filled in**: emergency messages contain general instructions only; verified Armenian
+      hotline numbers must be added to `backend/app/ai/prompts/emergency_hy.md` and `emergency_en.md` (and both
+      files bumped) before real users. This is a prompt change, so follow the `prompt-change` skill.
 - [ ] `BACKEND_ENV`: `ENVIRONMENT=production`, all providers real, `ALLOW_GENERAL_ANSWERS=false`, a fresh
       `SECRET_KEY` (not the development one), `BACKUP_BUCKET` set.
 - [ ] The evaluation passes against the production settings (`docs/validation.md`), especially the safety cases.

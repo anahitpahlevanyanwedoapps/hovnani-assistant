@@ -149,3 +149,10 @@ pass rate and metrics, so throttling is never counted as a failed case. Every pr
 [prompt-changes.md](prompt-changes.md).** That file also has the baseline (v1: 30 / 46 passed in a run Bedrock
 throttled heavily) and the weaknesses found so far. The metric definitions are in
 [backend/README.md § Evaluation](../backend/README.md#evaluation).
+
+## 7. Known limitations
+
+- **Emergency messages contain general instructions only; verified Armenian hotline numbers must be added
+  (and both files bumped) before real users.** The texts are `backend/app/ai/prompts/emergency_hy.md` and
+  `emergency_en.md` (v2, demo wording). The "harmful" refusal reuses their bullet lines. See the
+  "Before going live" checklist in [deploy-aws.md](deploy-aws.md#before-going-live).

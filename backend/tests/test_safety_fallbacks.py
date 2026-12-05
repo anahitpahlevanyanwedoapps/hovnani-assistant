@@ -166,7 +166,7 @@ async def test_harmful_block_without_emergency_words_refuses_with_help_lines(
     assert "<!--" not in answer
     assert final["review_flags"] == ["guardrail_blocked_harmful"]
     assert needs_review(final["review_flags"])
-    assert final["prompt_versions"]["refuse"] == "v1"
+    assert final["prompt_versions"]["refuse"] == "v2"
 
 
 async def test_prompt_injection_block_has_no_help_lines_and_no_harmful_flag(
