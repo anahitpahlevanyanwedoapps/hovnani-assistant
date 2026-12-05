@@ -1,4 +1,5 @@
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, model_validator
@@ -25,7 +26,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     database_url: str = "sqlite+aiosqlite:///./data/assistant.db"
 
-    # --- AI (app/ai) ---
+    # --- AI (app/chat/ai) ---
     # "fake" = canned streaming answer, no network or AWS needed; "bedrock" = AWS Bedrock (Converse API)
     llm_provider: Literal["fake", "bedrock"] = "fake"
     # Used as-is: a model id or a cross-region inference profile id (e.g. "eu.…" / "us.…")
@@ -33,7 +34,7 @@ class Settings(BaseSettings):
     # Used by every AWS call (model, guardrail, emergency check). Credentials: default AWS chain only.
     aws_region: str = ""
 
-    # --- Guardrails (app/ai/nodes/guardrails.py, app/ai/nodes/emergency.py) ---
+    # --- Guardrails (app/chat/ai/nodes/guardrails.py, app/chat/ai/nodes/emergency.py) ---
     # "none" = no guardrail call (dev without AWS); "bedrock" = Amazon Bedrock ApplyGuardrail
     guardrail_provider: Literal["none", "bedrock"] = "none"
     bedrock_guardrail_id: str = ""
@@ -46,7 +47,7 @@ class Settings(BaseSettings):
     # per call, for both the guardrail and the emergency check
     guardrail_timeout_seconds: float = Field(default=5, gt=0)
 
-    # --- Router (app/ai/nodes/route.py) ---
+    # --- Router (app/chat/ai/nodes/route.py) ---
     # "fake" = keyword matching; "llm" = small Bedrock model with structured output
     router_provider: Literal["fake", "llm"] = "fake"
     # optional; falls back to BEDROCK_MODEL_ID
@@ -54,7 +55,7 @@ class Settings(BaseSettings):
     # below this the question counts as "no fitting collection" (not_covered)
     router_min_confidence: float = Field(default=0.4, ge=0, le=1)
 
-    # --- Knowledge Base (app/knowledge/kb.py) — read-only ---
+    # --- Knowledge Base (app/chat/ai/knowledge/kb.py) — read-only ---
     # "fake" = canned passages; "bedrock" = Amazon Bedrock Knowledge Base (Retrieve API)
     knowledge_provider: Literal["fake", "bedrock"] = "fake"
     bedrock_kb_id: str = ""
@@ -68,7 +69,7 @@ class Settings(BaseSettings):
     # true  = a short general answer that says no sources were found (DEVELOPMENT ONLY)
     allow_general_answers: bool = False
 
-    # --- Reranking (app/knowledge/rerank.py) ---
+    # --- Reranking (app/chat/ai/knowledge/rerank.py) ---
     # "none" = vector order only (default, exactly the old behavior); "fake" = word overlap (tests / dev);
     # "bedrock" = Amazon Bedrock Rerank API (Cohere Rerank; an AWS Marketplace model);
     # "llm" = a Bedrock chat model scores every candidate (prompts/rerank.md, structured output)
@@ -85,6 +86,37 @@ class Settings(BaseSettings):
     rerank_min_score: float = Field(default=0.1, ge=0, le=1)
     # the whole Rerank call; on timeout the vector order is used
     rerank_timeout_seconds: float = Field(default=6, gt=0)
+
+    # --- Ingestion API (app/ingestion, docs/ingestion.md) ---
+    # local storage: <dir>/<document_id>/original.<ext>, relative to the backend dir (Docker: /app/data/...)
+    ingest_storage_dir: Path = Path("data/ingest")
+    # POST /api/ingest/documents/text: longest `content` accepted (characters, as sent) -> else 413
+    ingest_max_text_chars: int = Field(default=200_000, ge=1)
+    # POST /api/ingest/documents/file: largest file accepted (MB) -> else 413
+    ingest_max_file_mb: int = Field(default=20, ge=1, le=500)
+
+    # --- Ingestion pipeline (app/ingestion/pipeline): received documents -> chunks -> Knowledge Base ---
+    # true = the backend runs the worker in the background (one uvicorn worker only); false = run it by hand:
+    #   uv run python -m app.ingestion.pipeline.worker --once
+    ingest_worker_enabled: bool = False
+    ingest_worker_interval_seconds: float = Field(default=10, gt=0)
+    # chunk size in characters (body only; the context header comes on top). Cohere Embed Multilingual v3
+    # reads at most 512 tokens per chunk; Armenian needs more tokens per word than English. Tune with eval.
+    ingest_chunk_max_chars: int = Field(default=1000, ge=200, le=4000)
+    ingest_chunk_overlap_chars: int = Field(default=150, ge=0, le=1000)
+    # a document with more chunks than this fails (protects the Knowledge Base from a runaway spreadsheet)
+    ingest_max_chunks: int = Field(default=3000, ge=1)
+    # "none"    = stop after chunking (status "chunked"; review the chunks, nothing leaves the server)
+    # "fake"    = pretend to upload and index (tests / development; refused in production)
+    # "bedrock" = upload chunk files + .metadata.json to S3 and index them with IngestKnowledgeBaseDocuments
+    kb_writer_provider: Literal["none", "fake", "bedrock"] = "none"
+    # bedrock writer: bucket and key prefix of the chunk files, and the data source (chunking strategy NONE)
+    # in BEDROCK_KB_ID that reads that prefix. AWS_REGION is shared with the rest of the app.
+    ingest_s3_bucket: str = ""
+    ingest_s3_prefix: str = "chunks/"
+    bedrock_kb_data_source_id: str = ""
+    # a document still not indexed after this long fails
+    ingest_kb_timeout_minutes: float = Field(default=30, gt=0)
 
     @model_validator(mode="after")
     def _check_aws_settings(self) -> "Settings":
@@ -120,6 +152,23 @@ class Settings(BaseSettings):
             self.rerank_model_id or self.router_model_id or self.bedrock_model_id
         ):
             raise ValueError("RERANK_PROVIDER=llm needs RERANK_MODEL_ID, ROUTER_MODEL_ID or BEDROCK_MODEL_ID")
+        if self.kb_writer_provider == "bedrock":
+            missing = [
+                name
+                for name, value in (
+                    ("INGEST_S3_BUCKET", self.ingest_s3_bucket),
+                    ("BEDROCK_KB_ID", self.bedrock_kb_id),
+                    ("BEDROCK_KB_DATA_SOURCE_ID", self.bedrock_kb_data_source_id),
+                    ("AWS_REGION", self.aws_region),
+                )
+                if not value
+            ]
+            if missing:
+                raise ValueError(f"KB_WRITER_PROVIDER=bedrock needs {', '.join(missing)}")
+        if self.ingest_s3_prefix and not self.ingest_s3_prefix.endswith("/"):
+            raise ValueError('INGEST_S3_PREFIX must be empty or end with "/" (e.g. "chunks/")')
+        if self.ingest_chunk_overlap_chars >= self.ingest_chunk_max_chars:
+            raise ValueError("INGEST_CHUNK_OVERLAP_CHARS must be smaller than INGEST_CHUNK_MAX_CHARS")
         if not self.rerank_model_arn and self.aws_region:
             self.rerank_model_arn = DEFAULT_RERANK_MODEL_ARN.format(region=self.aws_region)
         if self.environment == "production":
@@ -132,6 +181,7 @@ class Settings(BaseSettings):
                     ("ROUTER_PROVIDER", self.router_provider, "fake"),
                     ("KNOWLEDGE_PROVIDER", self.knowledge_provider, "fake"),
                     ("RERANK_PROVIDER", self.rerank_provider, "fake"),  # "none" is allowed
+                    ("KB_WRITER_PROVIDER", self.kb_writer_provider, "fake"),  # "none" is allowed
                 )
                 if value == fake
             ]

@@ -3,15 +3,15 @@ monkeypatched apply_guardrail where a path needs it to intervene."""
 
 import pytest
 
-from app.ai.llm import FAKE_ANSWER
-from app.ai.nodes import clarify as clarify_node
-from app.ai.nodes import converse as converse_node
-from app.ai.nodes import emergency as emergency_node
-from app.ai.nodes import guardrails as guardrails_node
-from app.ai.nodes.guardrails import GuardrailCheck
-from app.ai.nodes.not_covered import ASK_SPECIALIST, NOT_FOUND, not_covered
-from app.ai.nodes.off_topic import TEXT as OFF_TOPIC_TEXT
-from app.ai.nodes.refuse import REFUSALS
+from app.chat.ai.llm import FAKE_ANSWER
+from app.chat.ai.nodes import clarify as clarify_node
+from app.chat.ai.nodes import converse as converse_node
+from app.chat.ai.nodes import emergency as emergency_node
+from app.chat.ai.nodes import guardrails as guardrails_node
+from app.chat.ai.nodes.guardrails import GuardrailCheck
+from app.chat.ai.nodes.not_covered import ASK_SPECIALIST, NOT_FOUND, not_covered
+from app.chat.ai.nodes.off_topic import TEXT as OFF_TOPIC_TEXT
+from app.chat.ai.nodes.refuse import REFUSALS
 from tests.conftest import forbid_answer_model, run_graph
 
 

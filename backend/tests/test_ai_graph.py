@@ -1,9 +1,9 @@
 import pytest
 from langchain_core.messages import AIMessage
 
-from app.ai.graph import build_graph, graph
-from app.ai.nodes import answer as answer_node
-from app.ai.nodes.refuse import REFUSALS
+from app.chat.ai.graph import build_graph, graph
+from app.chat.ai.nodes import answer as answer_node
+from app.chat.ai.nodes.refuse import REFUSALS
 
 
 async def run_nodes(state: dict) -> tuple[list[str], dict]:

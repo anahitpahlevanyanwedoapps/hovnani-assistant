@@ -1,15 +1,15 @@
-"""Reranking module (app/knowledge/rerank.py) and the KB candidates mode. No AWS: Rerank / Retrieve are
+"""Reranking (app/chat/ai/knowledge/rerank.py) and the KB candidates mode. No AWS: Rerank / Retrieve are
 monkeypatched or replaced by a stub client."""
 
 import time
 
 import pytest
 
-from app.ai.state import Passage
+from app.chat.ai.knowledge import kb
+from app.chat.ai.knowledge import rerank as rerank_mod
+from app.chat.ai.knowledge.rerank import rerank, vector_fallback
+from app.chat.ai.state import Passage
 from app.core.settings import DEFAULT_RERANK_MODEL_ARN, Settings, get_settings
-from app.knowledge import kb
-from app.knowledge import rerank as rerank_mod
-from app.knowledge.rerank import rerank, vector_fallback
 
 
 def passage(i: int, score: float, text: str = "", page: int | None = None) -> Passage:

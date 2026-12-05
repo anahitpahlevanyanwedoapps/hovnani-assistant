@@ -3,7 +3,7 @@ the start of a word: Armenian endings still match, words that merely contain a k
 
 import pytest
 
-from app.ai.nodes.route import _fake_route, _has_word
+from app.chat.ai.nodes.route import _fake_route, _has_word
 
 
 @pytest.mark.parametrize(

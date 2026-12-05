@@ -50,8 +50,8 @@ class Message(Base):
     # assistant only: [{sourceTitle, author, page, collection, url}] and {kind, urgent}
     citations: Mapped[list[dict] | None] = mapped_column(JSON)
     referral: Mapped[dict | None] = mapped_column(JSON)
-    # assistant only: the situation analysis of the question (app/ai/nodes/analyze.py) and how well the
-    # sources support the answer: "high" | "medium" | "low" | "none" | None (app/ai/confidence.py)
+    # assistant only: the situation analysis of the question (app/chat/ai/nodes/analyze.py) and how well the
+    # sources support the answer: "high" | "medium" | "low" | "none" | None (app/chat/ai/confidence.py)
     analysis: Mapped[dict | None] = mapped_column(JSON)
     confidence: Mapped[str | None] = mapped_column(String(8))
     # assistant only, when it asked for a missing key fact: "child_age" | "grade", and the chips offered.
@@ -65,7 +65,7 @@ class Message(Base):
     # --- review (assistant only; never shown to normal users) ---
     # collection the router picked (None = no collection), for the review page
     collection: Mapped[str | None] = mapped_column(String(40))
-    # ReviewFlag values from the graph (app/ai/state.py)
+    # ReviewFlag values from the graph (app/chat/ai/state.py)
     review_flags: Mapped[list[str]] = mapped_column(JSON, nullable=False, default=list, server_default="[]")
     # true when a flag other than "not_covered" is set, or the user rated the answer "down"
     needs_review: Mapped[bool] = mapped_column(

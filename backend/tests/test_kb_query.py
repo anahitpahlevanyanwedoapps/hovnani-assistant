@@ -4,11 +4,11 @@ No AWS: Retrieve is monkeypatched."""
 
 import pytest
 
-from app.ai.nodes import answer as answer_node
-from app.ai.state import needs_review
+from app.chat.ai.knowledge import kb
+from app.chat.ai.knowledge.kb import RETRY_QUERY_CHARS, search_kb, search_query
+from app.chat.ai.nodes import answer as answer_node
+from app.chat.ai.state import needs_review
 from app.core.settings import get_settings
-from app.knowledge import kb
-from app.knowledge.kb import RETRY_QUERY_CHARS, search_kb, search_query
 from tests.conftest import FakeLLM, run_graph
 
 STORY = "Մեր տանը երեկոները շատ լարված են անցնում, որովհետև երեխան չի ուզում պառկել։ "

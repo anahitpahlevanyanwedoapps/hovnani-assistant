@@ -1,11 +1,13 @@
 # Knowledge contract (for apps that WRITE to the Knowledge Base)
 
 The Hovnani Assistant answers only from one **Amazon Bedrock Knowledge Base** (Cohere Embed Multilingual v3,
-S3 Vectors) built from one S3 bucket. **The Assistant only reads it.** It never uploads, edits, deletes or
-syncs anything.
+S3 Vectors) built from one S3 bucket. **The chat only reads it.**
 
-Any app that writes knowledge (for example the future Hovnani Parenting app) must follow this contract,
-or the Assistant will not find or cite the documents correctly.
+The Assistant's own **ingestion pipeline** (`backend/app/ingestion/pipeline/`, see [ingestion.md](ingestion.md))
+is the writer: content apps send documents to the Ingestion API, and the pipeline chunks them itself and uploads
+**one file per chunk** (under `INGEST_S3_PREFIX`, default `chunks/`) to a data source with chunking strategy
+**none**. Any other writer must follow this contract too, or the Assistant will not find or cite the documents
+correctly.
 
 ## 1. Where files go
 
@@ -24,7 +26,7 @@ school/posts/homework-tips.md.metadata.json
 ```
 
 - `<collection>` must be a slug that is **enabled** in the Assistant's
-  [`backend/app/ai/collections.yaml`](../backend/app/ai/collections.yaml). Today that's `parenting` and `school`.
+  [`backend/app/knowledge/collections.yaml`](../backend/app/knowledge/collections.yaml). Today that's `parenting` and `school`.
 - `books` holds books and long documents; `posts` holds articles and blog posts.
 - The folder is for people; **the Assistant uses only the metadata** (section 2).
 
@@ -53,11 +55,14 @@ Next to each document, a file with **the full file name plus `.metadata.json`**:
 | `author` | no | text | shown with the citation |
 | `url` | no | `https://…` | the citation chip links to it |
 | `document_id` | no | stable id, unique per document | stable citation ids; recommended so re-uploads replace instead of duplicating |
+| `page` | no | page number as a string | the citation's page when Bedrock didn't add one (our chunk files are `.md`, so it never does) |
+| `section`, `chunk_index`, `source_app`, `language`, `published_at` | no | strings | set by the ingestion pipeline; kept for review and later use |
 
 Rules:
 - Strings only. Keep the sidecar under 10 KB (Bedrock limit).
 - Use exactly these key names (lowercase, `snake_case`).
-- The page number is added by Bedrock itself for PDFs (`x-amz-bedrock-kb-document-page-number`). Don't add it.
+- The page number is added by Bedrock itself for PDFs it parses (`x-amz-bedrock-kb-document-page-number`). For
+  pre-chunked files (Markdown chunks from a PDF) set `page` yourself; the Assistant falls back to it.
 
 ## 3. Supported files
 

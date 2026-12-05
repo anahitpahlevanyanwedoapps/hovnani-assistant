@@ -3,14 +3,14 @@
 import pytest
 from langchain_core.messages import AIMessage
 
-from app.ai.collections import get_collection
-from app.ai.facts import QUESTIONS
-from app.ai.nodes import analyze as analyze_node
-from app.ai.nodes import answer as answer_node
-from app.ai.nodes import retrieve as retrieve_node
-from app.ai.nodes.analyze import SituationAnalysis
-from app.ai.nodes.answer import _system_prompt, situation_block
-from app.knowledge.kb import SearchResult
+from app.chat.ai.facts import QUESTIONS
+from app.chat.ai.knowledge.kb import SearchResult
+from app.chat.ai.nodes import analyze as analyze_node
+from app.chat.ai.nodes import answer as answer_node
+from app.chat.ai.nodes import retrieve as retrieve_node
+from app.chat.ai.nodes.analyze import SituationAnalysis
+from app.chat.ai.nodes.answer import _system_prompt, situation_block
+from app.knowledge.collections import get_collection
 from tests.conftest import run_graph
 
 

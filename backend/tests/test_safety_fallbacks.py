@@ -4,12 +4,12 @@ import asyncio
 
 import pytest
 
-from app.ai.nodes import emergency as emergency_node
-from app.ai.nodes import guardrails as guardrails_node
-from app.ai.nodes.guardrails import GuardrailCheck
-from app.ai.nodes.refuse import HELP_INTRO, REFUSALS, help_lines
-from app.ai.prompt_files import load_prompt
-from app.ai.state import needs_review
+from app.chat.ai.nodes import emergency as emergency_node
+from app.chat.ai.nodes import guardrails as guardrails_node
+from app.chat.ai.nodes.guardrails import GuardrailCheck
+from app.chat.ai.nodes.refuse import HELP_INTRO, REFUSALS, help_lines
+from app.chat.ai.prompt_files import load_prompt
+from app.chat.ai.state import needs_review
 from app.core.settings import get_settings
 from tests.conftest import forbid_answer_model, run_graph
 

@@ -7,7 +7,7 @@ from typing import Literal
 from sqlalchemy import String, cast, exists, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.state import needs_review
+from app.chat.ai.state import needs_review
 from app.models import Conversation, Message, MessageFeedback
 from app.review.schemas import ReviewFeedback, ReviewItem
 

@@ -7,9 +7,9 @@ from httpx import ASGITransport, AsyncClient
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.graph import graph
-from app.ai.state import needs_review
 from app.chat import router as chat_router
+from app.chat.ai.graph import graph
+from app.chat.ai.state import needs_review
 from app.main import app
 from app.models import Message, User
 from tests.conftest import sign_up

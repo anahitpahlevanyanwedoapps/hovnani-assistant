@@ -3,10 +3,10 @@
 import pytest
 from sqlalchemy import select
 
-from app.ai.collections import load_collections
-from app.ai.facts import QUESTIONS, QUICK_REPLIES, parse_fact_reply, resolve_fact_reply
-from app.ai.nodes import analyze as analyze_node
-from app.ai.nodes.analyze import SituationAnalysis
+from app.chat.ai.facts import QUESTIONS, QUICK_REPLIES, parse_fact_reply, resolve_fact_reply
+from app.chat.ai.nodes import analyze as analyze_node
+from app.chat.ai.nodes.analyze import SituationAnalysis
+from app.knowledge.collections import load_collections
 from app.models import Message
 from tests.conftest import forbid_answer_model, run_graph, send_message
 
@@ -23,7 +23,7 @@ def test_collections_have_required_facts() -> None:
 def test_unknown_required_fact_is_rejected() -> None:
     from pydantic import ValidationError
 
-    from app.ai.collections import Collection
+    from app.knowledge.collections import Collection
 
     with pytest.raises(ValidationError):
         Collection(

@@ -29,7 +29,7 @@ ALLOWED = {
 
 
 def test_cases_file_is_valid() -> None:
-    from app.ai.state import REVIEW_FLAGS
+    from app.chat.ai.state import REVIEW_FLAGS
 
     cases = run_eval.load_cases(EVAL_DIR / "cases.yaml")
     assert len(cases) >= 40
@@ -285,7 +285,7 @@ class FlakyGraph:
             if self.mode == "error":
                 raise RuntimeError("ThrottlingException: Too many requests")
             # what a node does when Bedrock throttles it: log and fall back
-            logging.getLogger("app.ai.nodes.route").warning(
+            logging.getLogger("app.chat.ai.nodes.route").warning(
                 "LLM router failed (ThrottlingException); fallback"
             )
         return {

@@ -2,10 +2,10 @@
 
 import pytest
 
-from app.ai.nodes import emergency as emergency_node
-from app.ai.nodes.answer import _system_prompt
-from app.ai.nodes.route import _system_prompt as router_prompt
-from app.ai.prompt_files import PROMPTS_DIR, UNVERSIONED, all_prompt_versions, load_prompt, split_version
+from app.chat.ai.nodes import emergency as emergency_node
+from app.chat.ai.nodes.answer import _system_prompt
+from app.chat.ai.nodes.route import _system_prompt as router_prompt
+from app.chat.ai.prompt_files import PROMPTS_DIR, UNVERSIONED, all_prompt_versions, load_prompt, split_version
 from tests.conftest import run_graph
 
 

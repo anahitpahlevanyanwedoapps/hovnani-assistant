@@ -114,7 +114,7 @@ export interface FeedbackResponse {
 
 // ---------- Admin review (superusers only) ----------
 
-/** Why an answer may need a human look (backend app/ai/state.py ReviewFlag). */
+/** Why an answer may need a human look (backend app/chat/ai/state.py ReviewFlag). */
 export const REVIEW_FLAGS = [
   'guardrail_error',
   'guardrail_blocked_harmful',

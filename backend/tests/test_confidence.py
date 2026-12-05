@@ -1,11 +1,11 @@
-"""Confidence is computed in code from the graph result (app/ai/confidence.py). Fake providers only."""
+"""Confidence is computed in code from the graph result (app/chat/ai/confidence.py). Fake providers only."""
 
 import pytest
 from langchain_core.messages import AIMessage
 from sqlalchemy import select
 
-from app.ai.confidence import compute_confidence
-from app.ai.nodes import answer as answer_node
+from app.chat.ai.confidence import compute_confidence
+from app.chat.ai.nodes import answer as answer_node
 from app.models import Message
 from tests.conftest import run_graph, send_message
 

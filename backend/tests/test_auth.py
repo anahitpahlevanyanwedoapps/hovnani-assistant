@@ -144,4 +144,8 @@ async def test_only_expected_routes_mounted(client: AsyncClient) -> None:
         "/api/messages/{message_id}/feedback",
         "/api/admin/review",
         "/api/admin/review/{message_id}",
+        "/api/ingest/documents/text",
+        "/api/ingest/documents/file",
+        "/api/ingest/documents/{source_app}/{source_id}",
+        "/api/ingest/documents/{source_app}/{source_id}/chunks",
     }

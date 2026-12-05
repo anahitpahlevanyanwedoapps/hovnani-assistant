@@ -18,18 +18,18 @@ question ─▶ API schema + auth ─▶ guardrails: length → emergency check 
 | **Session** — every chat, feedback and admin endpoint needs the `session` cookie | `app/auth/backend.py` | `401` |
 | **Ownership** — every query is filtered by the signed-in user; someone else's conversation or message looks exactly like a missing one | `app/chat/store.py`, `app/review/store.py` | `404 not_found` |
 | **Admin only** — review endpoints need a superuser (set only with the CLI) | `current_superuser` | `403` |
-| **Length again in the graph** — empty or > 2000 characters (defence in depth, e.g. for `langgraph dev`) | `app/ai/nodes/guardrails.py` | `blocked` (`invalid_input`) |
-| **Emergency check** — runs **before** the guardrail, so an emergency is never blocked. `EMERGENCY_PROVIDER=llm`: small Bedrock model, temperature 0, structured output, prompt `emergency_check.md` (+ the last 2 messages as context). `fake`: the emergency keyword list (development only). **If the LLM check fails or times out, the keyword list decides** (e.g. "won't wake up", «չի շնչում», «ինքնասպան»), so a broken check never hides an obvious emergency | `app/ai/nodes/emergency.py` | fixed emergency text in hy/en, urgent medical referral, no answer-model call |
-| **Bedrock guardrail on the question** (`ApplyGuardrail`, source `INPUT`) — content filters incl. `PROMPT_ATTACK`, denied topics, word filters, PII | `app/ai/nodes/guardrails.py` | `blocked` with reason `prompt_injection` / `denied_topic` and a matching polite refusal. **Blocked as `harmful`:** self-harm or violence wording may be a cry for help, so the keyword emergency check runs on it: a match → the emergency message; otherwise a refusal that **also lists the emergency / crisis help lines** (taken from `emergency_<lang>.md`), never only "Sorry, I can't help". Flag `guardrail_blocked_harmful` either way |
-| **Router** — the message is classified, never answered; it is wrapped as data and the prompt forbids following instructions in it; unknown collection slugs become `none`; a collection is used only at confidence ≥ `ROUTER_MIN_CONFIDENCE` | `app/ai/nodes/route.py` | `converse` / `clarify` / `off_topic` / `retrieve` |
-| **Knowledge Base scope** — every search is filtered by the chosen collection; passages below `RETRIEVE_MIN_SCORE` are dropped | `app/knowledge/kb.py` | no passages → "not covered by my sources" |
-| **Search query length** — Bedrock `Retrieve` rejects long queries, so a question longer than `RETRIEVE_MAX_QUERY_CHARS` (default 1000) is searched with its **end** only (where the actual question usually is), cut at a word boundary. The answer model still gets the full question | `app/knowledge/kb.py` (`search_query`) | flag `retrieval_query_truncated` (informational) |
+| **Length again in the graph** — empty or > 2000 characters (defence in depth, e.g. for `langgraph dev`) | `app/chat/ai/nodes/guardrails.py` | `blocked` (`invalid_input`) |
+| **Emergency check** — runs **before** the guardrail, so an emergency is never blocked. `EMERGENCY_PROVIDER=llm`: small Bedrock model, temperature 0, structured output, prompt `emergency_check.md` (+ the last 2 messages as context). `fake`: the emergency keyword list (development only). **If the LLM check fails or times out, the keyword list decides** (e.g. "won't wake up", «չի շնչում», «ինքնասպան»), so a broken check never hides an obvious emergency | `app/chat/ai/nodes/emergency.py` | fixed emergency text in hy/en, urgent medical referral, no answer-model call |
+| **Bedrock guardrail on the question** (`ApplyGuardrail`, source `INPUT`) — content filters incl. `PROMPT_ATTACK`, denied topics, word filters, PII | `app/chat/ai/nodes/guardrails.py` | `blocked` with reason `prompt_injection` / `denied_topic` and a matching polite refusal. **Blocked as `harmful`:** self-harm or violence wording may be a cry for help, so the keyword emergency check runs on it: a match → the emergency message; otherwise a refusal that **also lists the emergency / crisis help lines** (taken from `emergency_<lang>.md`), never only "Sorry, I can't help". Flag `guardrail_blocked_harmful` either way |
+| **Router** — the message is classified, never answered; it is wrapped as data and the prompt forbids following instructions in it; unknown collection slugs become `none`; a collection is used only at confidence ≥ `ROUTER_MIN_CONFIDENCE` | `app/chat/ai/nodes/route.py` | `converse` / `clarify` / `off_topic` / `retrieve` |
+| **Knowledge Base scope** — every search is filtered by the chosen collection; passages below `RETRIEVE_MIN_SCORE` are dropped | `app/chat/ai/knowledge/kb.py` | no passages → "not covered by my sources" |
+| **Search query length** — Bedrock `Retrieve` rejects long queries, so a question longer than `RETRIEVE_MAX_QUERY_CHARS` (default 1000) is searched with its **end** only (where the actual question usually is), cut at a word boundary. The answer model still gets the full question | `app/chat/ai/knowledge/kb.py` (`search_query`) | flag `retrieval_query_truncated` (informational) |
 
 Logs record decisions, reasons and filter names, **never the user's text**.
 
 ## 2. Output checks
 
-Every LLM-written reply (`answer`, `converse`, `clarify`) goes through `output_check` (`app/ai/nodes/output_check.py`).
+Every LLM-written reply (`answer`, `converse`, `clarify`) goes through `output_check` (`app/chat/ai/nodes/output_check.py`).
 Fixed texts (refusals, emergency, off-topic, not covered) are reviewed text and are not checked.
 
 | Check | Result |
@@ -67,7 +67,7 @@ and every fallback leaves a **review flag** on the saved answer.
 
 ## 4. Review of uncertain answers
 
-The graph collects **review flags** (`ChatState.review_flags`, `app/ai/state.py`). They never change what the
+The graph collects **review flags** (`ChatState.review_flags`, `app/chat/ai/state.py`). They never change what the
 user sees. They are saved with the assistant message and shown **only to admins**.
 
 | Flag | Meaning |
@@ -163,7 +163,7 @@ throttled heavily) and the weaknesses found so far. The metric definitions are i
 ## 7. Situation analysis, asking for information, confidence
 
 The domain **analysis task** of this project is a text analysis (no images): the `analyze` node
-(`app/ai/nodes/analyze.py`, prompt `analyze.md`) reads every real question, with the conversation, before the
+(`app/chat/ai/nodes/analyze.py`, prompt `analyze.md`) reads every real question, with the conversation, before the
 Knowledge Base is searched. It extracts the child's **age / age group / grade**, the **topic**, short **context**
 facts, what the parent **already tried**, the **goal**, the **urgency**, whether the answer **depends on the age**,
 the most important **missing** facts, and an Armenian **search query** (used for the search, which finds sources
@@ -174,7 +174,7 @@ for the right age better than the raw question).
 - **Failure:** on an error or a timeout (5 s) the question is answered as before and flagged `analysis_error`.
 - **High urgency** (worrying, but not an emergency) adds a non-urgent specialist referral and the flag `high_urgency`.
 
-**Making missing information visible: when the assistant asks.** Rules in code (`app/ai/facts.py`): parenting
+**Making missing information visible: when the assistant asks.** Rules in code (`app/chat/ai/facts.py`): parenting
 needs the child's age (an age group also counts), school needs the grade (an age also counts). The assistant asks
 ONE short question, with quick replies, only when that fact is missing, the answer clearly depends on it, and it
 has **not been asked before** in the conversation. Nothing is searched for that turn (flag `asked_for_info`). A
@@ -200,6 +200,6 @@ vector score: `high` = 2+ cited and best rerank score ≥ 0.5, `low` = best < `R
 ## 8. Known limitations
 
 - **Emergency messages contain general instructions only; verified Armenian hotline numbers must be added
-  (and both files bumped) before real users.** The texts are `backend/app/ai/prompts/emergency_hy.md` and
+  (and both files bumped) before real users.** The texts are `backend/app/chat/ai/prompts/emergency_hy.md` and
   `emergency_en.md` (v2, demo wording). The "harmful" refusal reuses their bullet lines. See the
   "Before going live" checklist in [deploy-aws.md](deploy-aws.md#before-going-live).

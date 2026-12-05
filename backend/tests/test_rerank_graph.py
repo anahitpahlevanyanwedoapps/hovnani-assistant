@@ -5,13 +5,13 @@ import time
 
 import pytest
 
-from app.ai.confidence import compute_confidence
-from app.ai.nodes import answer as answer_node
-from app.ai.nodes.rerank import MAX_QUERY_CHARS, SEARCH_QUERY_CHARS, rerank_query
-from app.ai.state import Passage
+from app.chat.ai.confidence import compute_confidence
+from app.chat.ai.knowledge import kb
+from app.chat.ai.knowledge import rerank as rerank_mod
+from app.chat.ai.nodes import answer as answer_node
+from app.chat.ai.nodes.rerank import MAX_QUERY_CHARS, SEARCH_QUERY_CHARS, rerank_query
+from app.chat.ai.state import Passage
 from app.core.settings import get_settings
-from app.knowledge import kb
-from app.knowledge import rerank as rerank_mod
 from tests.conftest import FakeLLM, forbid_answer_model, run_graph
 
 QUESTION = "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"  # fake router: parenting; fake analysis: age 2

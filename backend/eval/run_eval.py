@@ -47,9 +47,9 @@ import yaml
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))  # `app` importable when run as eval/run_eval.py
 
-from app.ai.confidence import compute_confidence  # noqa: E402
-from app.ai.graph import graph  # noqa: E402
-from app.ai.prompt_files import all_prompt_versions  # noqa: E402
+from app.chat.ai.confidence import compute_confidence  # noqa: E402
+from app.chat.ai.graph import graph  # noqa: E402
+from app.chat.ai.prompt_files import all_prompt_versions  # noqa: E402
 from app.core.settings import DEFAULT_RERANK_MODEL_ARN, get_settings  # noqa: E402
 
 EVAL_DIR = Path(__file__).resolve().parent

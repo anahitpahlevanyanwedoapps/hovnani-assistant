@@ -8,6 +8,7 @@ The frontend (`frontend/src/api/realApi.ts`, types in `frontend/src/api/types.ts
 - **Session:** an httpOnly cookie `session` (SameSite=Strict, `Secure` in production, 7 days). The session row is
   stored in SQLite, so logout really ends it. The browser sends the cookie by itself (`withCredentials`).
 - Every request also sends `X-Requested-With: XMLHttpRequest`.
+- `/api/ingest/...` is not part of this contract: it is for content apps, see [ingestion.md](ingestion.md).
 - Protected endpoints answer **401** without a valid session. The frontend then clears the user and shows /login.
 
 ## Auth (FastAPI Users)

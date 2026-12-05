@@ -4,8 +4,8 @@ import asyncio
 
 import pytest
 
-from app.ai.nodes import analyze as analyze_node
-from app.ai.nodes.analyze import SituationAnalysis, age_group_for, fake_analyze
+from app.chat.ai.nodes import analyze as analyze_node
+from app.chat.ai.nodes.analyze import SituationAnalysis, age_group_for, fake_analyze
 from tests.conftest import run_graph
 
 
@@ -109,7 +109,7 @@ async def test_llm_timeout_is_an_analysis_error(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(analyze_node, "_llm_analyze", slow)
     monkeypatch.setattr(analyze_node, "ANALYZE_TIMEOUT_SECONDS", 0.01)
     # route uses the same setting: keep it on keywords so only the analysis is "slow"
-    from app.ai.nodes import route as route_node
+    from app.chat.ai.nodes import route as route_node
 
     monkeypatch.setattr(route_node, "_llm_route", lambda q, h, lang: _fake_route_coro(route_node, q))
     _, final = await run_graph({"question": "Ինչպե՞ս օգնել երեխային քնել", "language": "hy"})

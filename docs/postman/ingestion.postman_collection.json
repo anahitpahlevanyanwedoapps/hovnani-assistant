@@ -1,0 +1,430 @@
+{
+  "info": {
+    "name": "Hovnani Assistant — Ingestion (add documents)",
+    "description": "Add documents to the Hovnani Assistant: a post as text, or a book/post as a file. Answers 202 {document_id, status: \"received\"}. No authentication yet.\n\nSet `baseUrl`: http://localhost:8001 (local backend on this machine), http://localhost:8080 (Docker), or the server address. `source_id` uses {{$timestamp}} so every send is a new document (the same source_id twice answers 409). Allowed `source_app` / `category`: parenting/parenting, school/school (hovnani/faith is rejected until the faith collection is enabled). Full rules: docs/ingestion.md.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8001"
+    },
+    {
+      "key": "lastDocumentId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Add a post as text",
+      "description": "POST /api/ingest/documents/text. Posts only (source \"post\"). format: text | markdown | html. Stored as Markdown; HTML is converted (scripts and styles dropped).",
+      "item": [
+        {
+          "name": "Post — plain text",
+          "request": {
+            "description": "A short Armenian post as plain text.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metadata\": {\n    \"source_app\": \"parenting\",\n    \"source_id\": \"post-{{$timestamp}}\",\n    \"source\": \"post\",\n    \"title\": \"Երեկոյան քնի ծես\",\n    \"language\": \"hy\",\n    \"category\": \"parenting\",\n    \"published_at\": \"2026-12-01T10:00:00Z\",\n    \"author\": \"Մարիամ\",\n    \"tags\": [\n      \"sleep\",\n      \"bedtime\"\n    ],\n    \"url\": \"https://example.am/posts/bedtime\"\n  },\n  \"content\": \"Երեկոյան ծեսը օգնում է երեխային հանգստանալ։ Ամեն օր նույն ժամին լոգանք, գիրք և քուն։\",\n  \"format\": \"text\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/documents/text",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ingest",
+                "documents",
+                "text"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('accepted (202)', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('lastDocumentId', pm.response.json().document_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post — Markdown",
+          "request": {
+            "description": "A post in Markdown.",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metadata\": {\n    \"source_app\": \"school\",\n    \"source_id\": \"post-{{$timestamp}}\",\n    \"source\": \"post\",\n    \"title\": \"Տնային աշխատանք\",\n    \"language\": \"hy\",\n    \"category\": \"school\",\n    \"published_at\": \"2026-12-01T10:00:00Z\",\n    \"author\": \"Մարիամ\",\n    \"tags\": [\n      \"homework\"\n    ],\n    \"url\": \"https://example.am/posts/bedtime\"\n  },\n  \"content\": \"## Ինչպես օգնել\\n\\n- Նույն ժամին\\n- Հանգիստ տեղում\\n- Կարճ ընդմիջումներով\",\n  \"format\": \"markdown\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/documents/text",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ingest",
+                "documents",
+                "text"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('accepted (202)', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('lastDocumentId', pm.response.json().document_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post — HTML",
+          "request": {
+            "description": "A post in HTML (converted to Markdown).",
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"metadata\": {\n    \"source_app\": \"parenting\",\n    \"source_id\": \"post-{{$timestamp}}\",\n    \"source\": \"post\",\n    \"title\": \"Bedtime routine\",\n    \"language\": \"en\",\n    \"category\": \"parenting\",\n    \"published_at\": \"2026-12-01T10:00:00Z\",\n    \"url\": \"https://example.am/posts/bedtime\"\n  },\n  \"content\": \"<h2>Bedtime</h2><p>Keep the <b>same order</b> every night: bath, book, bed.</p><script>alert('dropped')</script>\",\n  \"format\": \"html\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/documents/text",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ingest",
+                "documents",
+                "text"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('accepted (202)', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('lastDocumentId', pm.response.json().document_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Add a file (book or post)",
+      "description": "POST /api/ingest/documents/file, multipart/form-data: `metadata` (JSON string) + `file` (PDF, DOCX or XLSX; .doc/.xls are rejected). In each request open Body → form-data and choose a file for the `file` row before sending.",
+      "item": [
+        {
+          "name": "Book — PDF (examples/girq-hangist-qun.pdf)",
+          "request": {
+            "description": "Armenian book as PDF: 7 pages, table of contents, chapter bookmarks, running header, page numbers. In Body → form-data choose docs/postman/examples/girq-hangist-qun.pdf for `file`. Fixed source_id: sending it a second time answers 409 already_exists.",
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "metadata",
+                  "type": "text",
+                  "value": "{\n  \"source_app\": \"parenting\",\n  \"source_id\": \"girq-hangist-qun\",\n  \"source\": \"book\",\n  \"title\": \"Հանգիստ քուն. ուղեցույց ծնողների համար\",\n  \"language\": \"hy\",\n  \"category\": \"parenting\",\n  \"author\": \"Փորձնական հեղինակ\",\n  \"year\": 2026,\n  \"tags\": [\n    \"քուն\",\n    \"երեկոյան ծես\"\n  ]\n}",
+                  "description": "Book or post metadata as a JSON string"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "examples/girq-hangist-qun.pdf",
+                  "description": "Choose a PDF, DOCX or XLSX file (max 20 MB)"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/documents/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ingest",
+                "documents",
+                "file"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('accepted (202)', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('lastDocumentId', pm.response.json().document_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Book — DOCX (examples/girq-erexan-ev-dprocy.docx)",
+          "request": {
+            "description": "Armenian book as DOCX for the School app: Word headings, a list and a table. In Body → form-data choose docs/postman/examples/girq-erexan-ev-dprocy.docx for `file`. Fixed source_id: sending it a second time answers 409 already_exists.",
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "metadata",
+                  "type": "text",
+                  "value": "{\n  \"source_app\": \"school\",\n  \"source_id\": \"girq-erexan-ev-dprocy\",\n  \"source\": \"book\",\n  \"title\": \"Երեխան և դպրոցը\",\n  \"language\": \"hy\",\n  \"category\": \"school\",\n  \"author\": \"Փորձնական հեղինակ\",\n  \"year\": 2026,\n  \"tags\": [\n    \"դպրոց\",\n    \"տնային աշխատանք\"\n  ]\n}",
+                  "description": "Book or post metadata as a JSON string"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "examples/girq-erexan-ev-dprocy.docx",
+                  "description": "Choose a PDF, DOCX or XLSX file (max 20 MB)"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/documents/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ingest",
+                "documents",
+                "file"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('accepted (202)', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('lastDocumentId', pm.response.json().document_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post — XLSX (examples/aghyusak-qni-zhamer.xlsx)",
+          "request": {
+            "description": "Armenian post as a spreadsheet: two sheets (sleep hours by age, bedtime routine). In Body → form-data choose docs/postman/examples/aghyusak-qni-zhamer.xlsx for `file`. Fixed source_id: sending it a second time answers 409 already_exists.",
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "metadata",
+                  "type": "text",
+                  "value": "{\n  \"source_app\": \"parenting\",\n  \"source_id\": \"aghyusak-qni-zhamer\",\n  \"source\": \"post\",\n  \"title\": \"Քնի ժամերը ըստ տարիքի\",\n  \"language\": \"hy\",\n  \"category\": \"parenting\",\n  \"published_at\": \"2026-12-01T10:00:00Z\",\n  \"tags\": [\n    \"քուն\"\n  ]\n}",
+                  "description": "Book or post metadata as a JSON string"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": "examples/aghyusak-qni-zhamer.xlsx",
+                  "description": "Choose a PDF, DOCX or XLSX file (max 20 MB)"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/documents/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ingest",
+                "documents",
+                "file"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('accepted (202)', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('lastDocumentId', pm.response.json().document_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Book — PDF / DOCX / XLSX",
+          "request": {
+            "description": "A book. `author` is required for books.",
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "metadata",
+                  "type": "text",
+                  "value": "{\n  \"source_app\": \"parenting\",\n  \"source_id\": \"book-{{$timestamp}}\",\n  \"source\": \"book\",\n  \"title\": \"Երեխայի զարգացումը\",\n  \"language\": \"hy\",\n  \"category\": \"parenting\",\n  \"author\": \"Ա. Հեղինակ\",\n  \"publisher\": \"Հրատարակչություն\",\n  \"year\": 2020,\n  \"isbn\": \"978-0-00-000000-0\",\n  \"edition\": \"2\",\n  \"tags\": [\n    \"development\"\n  ]\n}",
+                  "description": "Book or post metadata as a JSON string"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Choose a PDF, DOCX or XLSX file (max 20 MB)"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/documents/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ingest",
+                "documents",
+                "file"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('accepted (202)', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('lastDocumentId', pm.response.json().document_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Post — PDF / DOCX / XLSX",
+          "request": {
+            "description": "A post sent as a file. `published_at` is required for posts.",
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "metadata",
+                  "type": "text",
+                  "value": "{\n  \"source_app\": \"parenting\",\n  \"source_id\": \"post-{{$timestamp}}\",\n  \"source\": \"post\",\n  \"title\": \"Երեկոյան քնի ծես\",\n  \"language\": \"hy\",\n  \"category\": \"parenting\",\n  \"published_at\": \"2026-12-01T10:00:00Z\",\n  \"author\": \"Մարիամ\",\n  \"tags\": [\n    \"sleep\",\n    \"bedtime\"\n  ],\n  \"url\": \"https://example.am/posts/bedtime\"\n}",
+                  "description": "Book or post metadata as a JSON string"
+                },
+                {
+                  "key": "file",
+                  "type": "file",
+                  "src": [],
+                  "description": "Choose a PDF, DOCX or XLSX file (max 20 MB)"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/ingest/documents/file",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "ingest",
+                "documents",
+                "file"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('accepted (202)', () => pm.response.to.have.status(202));",
+                  "if (pm.response.code === 202) {",
+                  "    pm.collectionVariables.set('lastDocumentId', pm.response.json().document_id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

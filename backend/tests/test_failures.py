@@ -7,15 +7,15 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.nodes import answer as answer_node
-from app.ai.nodes import emergency as emergency_node
-from app.ai.nodes import guardrails as guardrails_node
-from app.ai.nodes import output_check as output_check_node
-from app.ai.nodes import route as route_node
-from app.ai.nodes.not_covered import NOT_FOUND
 from app.chat import router as chat_router
+from app.chat.ai.knowledge import kb
+from app.chat.ai.nodes import answer as answer_node
+from app.chat.ai.nodes import emergency as emergency_node
+from app.chat.ai.nodes import guardrails as guardrails_node
+from app.chat.ai.nodes import output_check as output_check_node
+from app.chat.ai.nodes import route as route_node
+from app.chat.ai.nodes.not_covered import NOT_FOUND
 from app.core.settings import get_settings
-from app.knowledge import kb
 from app.models import Conversation, Message
 from tests.conftest import FakeLLM, count_rows, run_graph, send_message
 
@@ -123,7 +123,7 @@ async def test_output_guardrail_error_keeps_the_answer(monkeypatch: pytest.Monke
 
 
 async def test_converse_model_error_uses_fixed_text(monkeypatch: pytest.MonkeyPatch) -> None:
-    from app.ai.nodes import converse as converse_node
+    from app.chat.ai.nodes import converse as converse_node
 
     monkeypatch.setattr(get_settings(), "llm_provider", "bedrock")  # only this node's code path; LLM is faked
     monkeypatch.setattr(converse_node, "get_llm", lambda: FakeLLM(error=RuntimeError("throttled")))

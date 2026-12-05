@@ -29,9 +29,12 @@ Before saying a change is done, run the relevant lint, typecheck and tests, and 
 
 ## Backend conventions
 - Layout: `app/main.py` (wiring only), `app/core/` (settings, db), `app/models/` (one file per area, all
-  re-exported from `app/models/__init__.py`), and one package per feature (`app/auth/`: `schemas`, `manager`, `backend`,
-  `router`). New features follow the same shape (e.g. `app/chat/`, `app/ai/graph.py`). Small endpoints like
-  `app/health.py` are single modules.
+  re-exported from `app/models/__init__.py`), and one package per feature, keeping everything for it together:
+  `app/auth/` (`schemas`, `manager`, `backend`, `router`), `app/chat/` (HTTP + `ai/`: the LangGraph graph, nodes,
+  prompts and `ai/knowledge/` Knowledge Base search), `app/review/`, `app/ingestion/` (`api/` receives documents,
+  `pipeline/` turns them into Knowledge Base chunks). `app/knowledge/` holds what several features share: the
+  collections (`collections.yaml`). New features follow the same shape. Small endpoints like `app/health.py` are
+  single modules.
 - All routers are mounted under the `/api` prefix in `app/main.py`.
 - Config only via `app/core/settings.py` (pydantic-settings, reads `backend/.env`). `SECRET_KEY` is required
   (at least 32 chars). Never hard-code secrets, and never commit `.env` or `data/`. Document new settings in `backend/.env.example`.
@@ -40,7 +43,12 @@ Before saying a change is done, run the relevant lint, typecheck and tests, and 
   short sessions before and after (see `app/chat/router.py`). SQLite allows only one writer at a time.
 - Chat: `app/chat/` (router, schemas, `store.py` for DB access) + `models/chat.py` (`conversation`, `message`).
   Every query is filtered by the signed-in user, and someone else's conversation answers 404. The AI graph
-  (`app/ai/`) never touches the DB: the router passes it the last 10 messages as history.
+  (`app/chat/ai/`) never touches the DB: the router passes it the last 10 messages as history.
+- Ingestion: `app/ingestion/` (may become its own service, so it imports nothing from `app/chat/`). Its tables
+  (`documents`, `document_chunks`) live in `app/ingestion/models.py`, registered in `app/models/__init__.py`.
+  `api/`: content apps POST documents (no auth yet); the file + a row with status `received`. `pipeline/`: the
+  worker moves documents received → chunked → ingesting → ready (extract → choose chunker by (source, file type)
+  → split → enrich → upload → ingest). Never log document text. See `docs/ingestion.md`.
 - Models subclass `Base` (`app/models/base.py`), and new model modules must be imported in `app/models/__init__.py`, or
   Alembic won't see them. Every schema change gets an Alembic migration (`render_as_batch=True`
   for SQLite). Migrations intentionally run **without** foreign keys on, because batch table rebuilds could cascade-delete.
@@ -64,17 +72,18 @@ Moving to the **simplest email + password auth**: register, login, logout and `G
 session stored in SQLite, deployed as two Docker containers (nginx frontend on :8080 proxying `/api/` to the backend).
 Out of scope for now: email verification, forgot/reset password, Google sign-in, reCAPTCHA, rate limits, refresh tokens.
 Those older features (JWT + refresh rotation, captcha, Google) are gone, so don't build on them.
-Chat is real: conversations and messages are stored in SQLite. Answers come from the LangGraph graph (`app/ai`):
+Chat is real: conversations and messages are stored in SQLite. Answers come from the LangGraph graph (`app/chat/ai`):
 guardrails → route (collection) → retrieve from the **Amazon Bedrock Knowledge Base** (read-only, always filtered by
 `collection`; the writer contract is `docs/knowledge-contract.md`) → answer with `[n]` citations → output_check.
-The Assistant never writes knowledge (no ingest, no admin endpoints, no S3 writes). Every AWS part has a fake
-provider. Answers are returned as one JSON response for now; SSE streaming is the next chat step.
+The chat side never writes knowledge. Only the ingestion pipeline (`app/ingestion/pipeline/kb_writer.py`) writes:
+chunk files + `.metadata.json` to S3 and `IngestKnowledgeBaseDocuments`, and only with `KB_WRITER_PROVIDER=bedrock`
+(default `none`: documents stop at `chunked`). Every AWS part has a fake provider. Answers are returned as one JSON response for now; SSE streaming is the next chat step.
 
 ## Rules for the upcoming chat-backend task (streaming answers, LangGraph + AWS Bedrock)
 Not part of the auth task. Apply them when the chat backend is built:
 - The request body also carries `language` (`'hy'|'en'`, from frontend i18n), which goes to `ChatState.language`.
 - History for the graph = the last 10 saved messages **before** the new user message (don't send the question twice).
-- Token filter: forward only chunks whose `metadata["langgraph_node"]` is in `app.ai.graph.STREAMING_NODES` (answer, converse, clarify).
+- Token filter: forward only chunks whose `metadata["langgraph_node"]` is in `app.chat.ai.graph.STREAMING_NODES` (answer, converse, clarify).
 - SQLite + streaming: never hold one DB session for the whole stream. Use a short session to save the user message,
   close it, stream the graph, then use a new short session to save the answer.
 - Client disconnect mid-stream: cancel the graph run, don't save a half answer, and log it. Cap one answer at 60 s and
@@ -82,7 +91,7 @@ Not part of the auth task. Apply them when the chat backend is built:
 - SSE headers: `Cache-Control: no-cache`, `X-Accel-Buffering: no` (so nginx never buffers). Send an SSE ping every 15 s.
 - `BEDROCK_MODEL_ID` comes from settings as-is (it may be a cross-region inference profile like `eu.…`/`us.…`), so never
   hard-code it. If Bedrock returns AccessDenied, send an error event with code `llm_unavailable` and log a clear message.
-- The compiled graph must not need the DB or the HTTP request, so `langgraph dev` can load `backend/app/ai/graph.py`.
+- The compiled graph must not need the DB or the HTTP request, so `langgraph dev` can load `backend/app/chat/ai/graph.py`.
 - Frontend: disable the input while streaming. On an error event, show the existing retry alert and put the user's
   text back in the input.
 
@@ -107,7 +116,7 @@ Not part of the auth task. Apply them when the chat backend is built:
   `node_modules/.vite`. It's a stale cache, not a code problem.
 
 ## AI prompts and evaluation
-- Prompt files live in `backend/app/ai/prompts/` and are versioned by their first line (`<!-- version: vN -->`).
+- Prompt files live in `backend/app/chat/ai/prompts/` and are versioned by their first line (`<!-- version: vN -->`).
   **Any prompt change follows the `prompt-change` skill** (`.claude/skills/prompt-change/SKILL.md`): one change per
   version, run the evaluation before/after, log the effect in `docs/prompt-changes.md`, revert if a safety case gets
   worse. Never edit a prompt without bumping its version.

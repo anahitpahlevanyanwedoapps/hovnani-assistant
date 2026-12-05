@@ -2,11 +2,11 @@
 
 import pytest
 
-from app.ai.nodes import answer as answer_node
-from app.ai.nodes import output_check as output_check_node
-from app.ai.nodes.answer import extract_citations
-from app.ai.nodes.guardrails import GuardrailCheck
-from app.ai.nodes.output_check import FALLBACK, language_share, output_check
+from app.chat.ai.nodes import answer as answer_node
+from app.chat.ai.nodes import output_check as output_check_node
+from app.chat.ai.nodes.answer import extract_citations
+from app.chat.ai.nodes.guardrails import GuardrailCheck
+from app.chat.ai.nodes.output_check import FALLBACK, language_share, output_check
 from tests.conftest import FakeLLM, run_graph
 
 CITATION_KEYS = {"id", "sourceTitle", "author", "page", "collection", "url"}

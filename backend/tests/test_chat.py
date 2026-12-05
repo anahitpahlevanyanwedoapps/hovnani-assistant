@@ -17,7 +17,7 @@ async def send(client: AsyncClient, content: str, conversation_id: str | None = 
 
 
 class SpyGraph:
-    """Stands in for app.ai.graph.graph: records the input, answers instantly (or fails)."""
+    """Stands in for app.chat.ai.graph.graph: records the input, answers instantly (or fails)."""
 
     def __init__(self, error: Exception | None = None) -> None:
         self.inputs: list[dict] = []

@@ -27,11 +27,11 @@ With `RERANK_PROVIDER=none` (the default) `retrieve` asks for `RETRIEVE_TOP_K` w
 |---|---|---|
 | `none` | vector order only (default) | – |
 | `fake` | word overlap, deterministic (tests / development; refused in production) | – |
-| `llm` | a Bedrock chat model scores every candidate 0..1 with structured output ([`prompts/rerank.md`](../backend/app/ai/prompts/rerank.md)); exactly one score per candidate index is required | `RERANK_MODEL_ID` (else `ROUTER_MODEL_ID`, else `BEDROCK_MODEL_ID`); no new IAM permission for those models; one extra model call per question (same Bedrock quota) |
+| `llm` | a Bedrock chat model scores every candidate 0..1 with structured output ([`prompts/rerank.md`](../backend/app/chat/ai/prompts/rerank.md)); exactly one score per candidate index is required | `RERANK_MODEL_ID` (else `ROUTER_MODEL_ID`, else `BEDROCK_MODEL_ID`); no new IAM permission for those models; one extra model call per question (same Bedrock quota) |
 | `bedrock` | Bedrock `Rerank` API with Cohere Rerank 3.5 (a cross-encoder, usually faster and cheaper per call) | `bedrock:Rerank` (Resource `*`) + `bedrock:InvokeModel` on the model ARN; Cohere is an AWS **Marketplace** model, so the account needs a valid payment method |
 
-Code: [`app/knowledge/rerank.py`](../backend/app/knowledge/rerank.py) (providers, fallback) and
-[`app/ai/nodes/rerank.py`](../backend/app/ai/nodes/rerank.py) (the graph node). Reranker query =
+Code: [`app/chat/ai/knowledge/rerank.py`](../backend/app/chat/ai/knowledge/rerank.py) (providers, fallback) and
+[`app/chat/ai/nodes/rerank.py`](../backend/app/chat/ai/nodes/rerank.py) (the graph node). Reranker query =
 `analysis.search_query` + the question (≤ 1000 characters, the question keeps its end).
 
 ## Settings

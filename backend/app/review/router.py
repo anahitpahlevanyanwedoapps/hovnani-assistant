@@ -11,8 +11,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.ai.state import REVIEW_FLAGS
 from app.auth.backend import current_active_user, current_superuser
+from app.chat.ai.state import REVIEW_FLAGS
 from app.core.db import get_async_session
 from app.models import User
 from app.review import store

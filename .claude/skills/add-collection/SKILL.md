@@ -6,11 +6,12 @@ description: Add, enable or disable a knowledge collection (a section such as pa
 # Adding (or enabling / disabling) a knowledge collection
 
 A collection is a label on every Knowledge Base document (metadata `collection`) and an entry in
-`backend/app/ai/collections.yaml`. The Assistant only READS the Knowledge Base: documents are written by the
-owning app (e.g. Parenting) following `docs/knowledge-contract.md`. A collection only works when BOTH sides use
-the same slug.
+`backend/app/knowledge/collections.yaml`. The chat only READS the Knowledge Base; documents are written by the
+ingestion pipeline (or another writer following `docs/knowledge-contract.md`). For the Ingestion API to accept the
+new category, also add it to the right app in `backend/app/ingestion/apps.yaml`. A collection only works when
+BOTH sides use the same slug.
 
-Read `docs/knowledge-contract.md`, `backend/app/ai/collections.yaml` and `collections.py` before starting.
+Read `docs/knowledge-contract.md`, `backend/app/knowledge/collections.yaml` and `collections.py` before starting.
 
 ## Steps
 
@@ -22,7 +23,7 @@ Read `docs/knowledge-contract.md`, `backend/app/ai/collections.yaml` and `collec
 3. **Router**: the router prompt is built from the enabled collections, but check `prompts/router.md` for any
    hard-coded collection names or examples. If you change `router.md`, that is a prompt change: follow the
    `prompt-change` skill (bump version, measure, log).
-4. **Fake router keywords** (`app/ai/nodes/route.py`): add a few whole-word hy/en keywords for the new collection
+4. **Fake router keywords** (`app/chat/ai/nodes/route.py`): add a few whole-word hy/en keywords for the new collection
    so development without AWS still routes it; make sure they don't overlap existing ones (e.g. «դպրոց» inside
    «նախադպրոցական»). Add or extend the fallback-router tests.
 5. **Other texts that list collections** (off_topic / converse / clarify texts, frontend hy.json / en.json if any

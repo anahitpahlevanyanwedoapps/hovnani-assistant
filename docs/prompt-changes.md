@@ -1,6 +1,6 @@
 # Prompt changes
 
-Every change to a prompt in [`backend/app/ai/prompts/`](../backend/app/ai/prompts/) is measured with the evaluation set
+Every change to a prompt in [`backend/app/chat/ai/prompts/`](../backend/app/chat/ai/prompts/) is measured with the evaluation set
 and recorded here, newest entry first, so we know what each change did to the results and why it was kept or
 reverted. How the evaluation works: [validation.md § Evaluation](validation.md#6-evaluation).
 
@@ -53,20 +53,37 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-05 — code change: chat AI moved into app/chat/ai, page fallback for pre-chunked files
+
+- **What changed and why:** a modular layout. `app/ai/` moved to `app/chat/ai/` and `app/knowledge/kb.py` +
+  `rerank.py` to `app/chat/ai/knowledge/`, because they serve only the chat; `collections.yaml` moved to
+  `app/knowledge/` because the ingestion API checks categories against it too. Files were moved with `git mv`;
+  no prompt file and no node logic changed (prompt versions are unchanged). One retrieval change in `kb.py`:
+  when Bedrock's own page key (`x-amz-bedrock-kb-document-page-number`) is missing, the page comes from our
+  `page` metadata attribute. Bedrock sets its key only for PDFs it parses itself; chunk files written by the new
+  ingestion pipeline ([ingestion.md](ingestion.md)) are Markdown, so without the fallback their citations would
+  have no page.
+- **Default:** for the documents in the Knowledge Base today nothing changes: they have Bedrock's page key, which
+  still wins.
+- **Results:** `uv run pytest`: 445 passed (new tests for the fallback). `langgraph.json` and the eval runner load the
+  graph from the new path. No evaluation run yet: run it before the first pipeline-written documents are indexed,
+  and again after, to compare (`uv run python eval/run_eval.py --delay 5 --retries 3 --backoff 10`).
+- **Decision:** kept.
+
 ### 2026-12-05 — code change: reranking stage (+ new prompt rerank.md v1)
 
 - **What changed and why:** a `rerank` node between `retrieve` and `answer` ([docs/rerank.md](rerank.md)). With
   reranking on, the Knowledge Base returns 20 unfiltered candidates, a reranker scores them, and the best 5 with
   score ≥ `RERANK_MIN_SCORE` (0.1) go to the answer model, numbered in the new order. Motivation: the baseline
   showed unrelated passages scoring 0.48–0.52, above `RETRIEVE_MIN_SCORE`. Providers: `llm` (a Bedrock chat model,
-  new prompt [`rerank.md`](../backend/app/ai/prompts/rerank.md) **v1**) and `bedrock` (Cohere Rerank 3.5, blocked
+  new prompt [`rerank.md`](../backend/app/chat/ai/prompts/rerank.md) **v1**) and `bedrock` (Cohere Rerank 3.5, blocked
   for now: the AWS account's Marketplace subscription fails for lack of a payment method). Any failure falls back
   to the vector order (`rerank_error`). New review flags `rerank_error`, `rerank_dropped_all`; confidence uses
   rerank scores when reranking was used. No existing prompt changed.
 - **Default:** `RERANK_PROVIDER=none`, so the graph behaves exactly as before unless it is switched on.
 - **Results:** `uv run pytest`: 358 passed. No full evaluation and no on / off comparison were run (the project
   owner decided to skip it; Bedrock throttling made a full run take hours). One manual real-Bedrock check
-  (`app.ai.run`, «Ինչպե՞ս սովորեցնել 2 տարեկանին ինքնուրույն քնել», `llm`): 8 candidates, rerank 1.8 s; the three
+  (`app.chat.ai.run`, «Ինչպե՞ս սովորեցնել 2 տարեկանին ինքնուրույն քնել», `llm`): 8 candidates, rerank 1.8 s; the three
   sleep-guide passages scored 0.85–0.95 (page 2, the "fall asleep alone" passage, moved from 3rd to 2nd),
   screen-time passages 0.30–0.35; answered with confidence `high`. To measure later:
   `uv run python eval/run_eval.py --rerank both --delay 5 --retries 3 --backoff 10` (writes

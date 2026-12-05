@@ -24,6 +24,7 @@ assistant/
 | [docs/rerank.md](docs/rerank.md) | the reranking stage between retrieval and answer: providers (`llm`, `bedrock`), settings, failure behavior, decision |
 | [docs/api-contract.md](docs/api-contract.md) | the HTTP API between frontend and backend |
 | [docs/knowledge-contract.md](docs/knowledge-contract.md) | rules for apps that write to the Knowledge Base |
+| [docs/ingestion.md](docs/ingestion.md) | ingestion: the API where content apps add documents (text posts, PDF/DOCX/XLSX files), and the pipeline that chunks them and puts them in the Knowledge Base |
 | [backend/README.md](backend/README.md) | backend setup, AI graph, settings, guardrails, evaluation |
 | [docs/deploy-aws.md](docs/deploy-aws.md) | CI/CD and deployment: GitHub Actions → ECR → SSM → one EC2 t2.micro (plain HTTP for now, HTTPS later), one-time AWS + GitHub setup, releases, rollback, settings in the GitHub secret `BACKEND_ENV`, backups, local Docker test |
 

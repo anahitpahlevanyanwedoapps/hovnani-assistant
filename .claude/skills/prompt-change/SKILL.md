@@ -1,11 +1,11 @@
 ---
 name: prompt-change
-description: Change, tune or fix any AI prompt in backend/app/ai/prompts/ (router, answer/system, emergency check, converse, clarify, emergency texts). Use whenever a task edits a prompt file or tries to improve AI answers through prompt wording. Bumps the version, measures the effect with the evaluation set and records it in docs/prompt-changes.md.
+description: Change, tune or fix any AI prompt in backend/app/chat/ai/prompts/ (router, answer/system, emergency check, converse, clarify, emergency texts). Use whenever a task edits a prompt file or tries to improve AI answers through prompt wording. Bumps the version, measures the effect with the evaluation set and records it in docs/prompt-changes.md.
 ---
 
 # Changing a prompt (measured and logged)
 
-Every prompt file in `backend/app/ai/prompts/` is versioned by its first line, e.g. `<!-- version: v2 -->`.
+Every prompt file in `backend/app/chat/ai/prompts/` is versioned by its first line, e.g. `<!-- version: v2 -->`.
 Every change must be measured with the evaluation set and logged in `docs/prompt-changes.md`. This is a project
 requirement ("document prompt changes and their effect on results"), so never skip a step.
 

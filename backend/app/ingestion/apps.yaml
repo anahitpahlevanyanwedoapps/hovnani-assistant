@@ -1,0 +1,15 @@
+# Content apps that may add documents through the Ingestion API, and the categories each may use.
+# Loaded once by app/ingestion/apps.py.
+#
+#   <app>        the value of metadata.source_app (lowercase, no spaces)
+#   categories   collection slugs this app may write. A category is accepted only when it is ALSO an
+#                enabled collection in app/knowledge/collections.yaml; otherwise it is ignored (with a warning
+#                at startup) and documents using it get 422.
+
+apps:
+  hovnani:
+    categories: [faith]
+  parenting:
+    categories: [parenting]
+  school:
+    categories: [school]

@@ -67,7 +67,7 @@ async def my_ratings(
 
 async def recent_history(session: AsyncSession, conversation_id: uuid.UUID) -> list[dict]:
     """The last HISTORY_LIMIT saved messages, oldest first, as {"role", "content"} for the graph.
-    An assistant message that asked for a fact also carries "asked_fact" (see app/ai/facts.py).
+    An assistant message that asked for a fact also carries "asked_fact" (see app/chat/ai/facts.py).
 
     Call it BEFORE saving the new question, so the question isn't sent twice.
     """

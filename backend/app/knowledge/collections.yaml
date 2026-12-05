@@ -1,0 +1,55 @@
+# Knowledge collections. Loaded once by app/knowledge/collections.py.
+#
+# Shared: the chat routes questions to these (and only reads the Knowledge Base); the ingestion API accepts
+# a document category only if it is an enabled collection here (and allowed for the app in
+# app/ingestion/apps.yaml). Every KB document carries metadata `collection = <slug>`, and every search is
+# filtered by it. Adding a collection = add it here AND to the app in apps.yaml (docs/knowledge-contract.md).
+#
+#   slug             value of the `collection` metadata field in the Knowledge Base (lowercase, no spaces)
+#   name_hy/name_en  display names
+#   description      for the router model: what belongs here (English, 2-4 sentences)
+#   examples         5 short example questions (Armenian), shown to the router
+#   answer_rules     extra lines appended to the answer system prompt for this collection
+#   specialist_kind  who to suggest when the sources don't cover a question: family | medical | priest | null
+#   required_facts   facts the assistant asks for ONCE when missing and the answer depends on them:
+#                    child_age (an age group also counts) | grade (a child's age also counts). See app/chat/ai/facts.py
+#   enabled          false = hidden from the router (and never searched)
+
+collections:
+  - slug: parenting
+    name_hy: Ծնողություն
+    name_en: Parenting
+    description: >-
+      Raising children from birth to 18: development milestones, behavior and discipline, sleep,
+      feeding and eating habits, emotions, siblings and family relationships. Includes everyday
+      health-related worries of parents, but not diagnosis or treatment.
+    examples:
+      - Ինչպե՞ս օգնել 2 տարեկանին ինքնուրույն քնել
+      - Երեխաս կծում է այլ երեխաներին, ի՞նչ անեմ
+      - Քանի՞ ժամ պետք է քնի 5 տարեկան երեխան
+      - Ինչպե՞ս պատրաստել երեխային նոր եղբոր կամ քրոջ գալուն
+      - Դեռահաս որդիս չի ուզում խոսել ինձ հետ
+    answer_rules:
+      - Never diagnose a condition and never give medication names with doses.
+      - Be practical and age-specific; if the child's age matters and is unknown, say how the advice differs by age.
+    specialist_kind: family
+    required_facts: [child_age]
+    enabled: true
+
+  - slug: school
+    name_hy: Դպրոց
+    name_en: School
+    description: >-
+      School life: homework and study habits, learning difficulties, motivation, relationships with
+      teachers and classmates, bullying at school, and preparing for school or exams.
+    examples:
+      - Ինչպե՞ս օգնել երեխային տնային աշխատանքներն անելիս
+      - Երեխաս չի ուզում դպրոց գնալ
+      - Ինչպե՞ս խոսել ուսուցչի հետ երեխայի խնդրի մասին
+      - Դասընկերները ծաղրում են որդուս
+      - Ինչպե՞ս պատրաստել երեխային առաջին դասարանին
+    answer_rules:
+      - Suggest working together with the teacher or school psychologist when a problem lasts.
+    specialist_kind: family
+    required_facts: [grade]
+    enabled: true

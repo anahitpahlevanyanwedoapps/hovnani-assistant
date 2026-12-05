@@ -7,11 +7,11 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.ai.confidence import compute_confidence
-from app.ai.graph import graph
-from app.ai.state import needs_review
 from app.auth.backend import current_active_user
 from app.chat import store
+from app.chat.ai.confidence import compute_confidence
+from app.chat.ai.graph import graph
+from app.chat.ai.state import needs_review
 from app.chat.schemas import ConversationOut, MessageOut, SendMessageIn, SendMessageOut
 from app.core.db import get_async_session, get_session_maker
 from app.models import Message, User

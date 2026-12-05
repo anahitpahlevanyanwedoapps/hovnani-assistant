@@ -13,6 +13,7 @@ os.environ["KNOWLEDGE_PROVIDER"] = "fake"
 os.environ["RERANK_PROVIDER"] = "none"
 
 from collections.abc import AsyncIterator  # noqa: E402
+from pathlib import Path  # noqa: E402
 
 import pytest  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402
@@ -28,7 +29,7 @@ from app.models import Base  # noqa: E402
 def no_aws_analysis(monkeypatch: pytest.MonkeyPatch) -> None:
     """Tests that switch ROUTER_PROVIDER to "llm" (to test the router) would also send the situation analysis
     to Bedrock. Use the fake analysis there instead; a test can still monkeypatch `_llm_analyze` itself."""
-    from app.ai.nodes import analyze as analyze_node
+    from app.chat.ai.nodes import analyze as analyze_node
 
     async def fake_llm_analyze(question: str, history: list[dict], language: str):
         return analyze_node.fake_analyze(question, history)
@@ -57,6 +58,21 @@ async def client(session_maker: async_sessionmaker[AsyncSession]) -> AsyncIterat
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as c:
         yield c
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def storage_dir(tmp_path: Path) -> Path:
+    """Ingestion storage for one test (never backend/data/)."""
+    return tmp_path / "ingest"
+
+
+@pytest.fixture
+async def ingest(client: AsyncClient, storage_dir: Path) -> AsyncClient:
+    """`client` with ingestion storage in a temp dir."""
+    from app.ingestion.storage import LocalStorage, get_storage
+
+    app.dependency_overrides[get_storage] = lambda: LocalStorage(storage_dir)
+    return client
 
 
 TEST_PASSWORD = "correct-horse-1"  # noqa: S105
@@ -111,7 +127,7 @@ async def make_admin(session_maker: async_sessionmaker[AsyncSession], email: str
 
 async def run_graph(state: dict) -> tuple[list[str], dict]:
     """Run the real graph once; return the visited node names (in order) and the final state."""
-    from app.ai.graph import graph
+    from app.chat.ai.graph import graph
 
     visited: list[str] = []
     final: dict = {}
@@ -142,7 +158,7 @@ class FakeLLM:
 
 def forbid_answer_model(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make any call to the answer model fail the test."""
-    from app.ai.nodes import answer as answer_node
+    from app.chat.ai.nodes import answer as answer_node
 
     def no_llm():
         raise AssertionError("the answer model must not be called on this path")
