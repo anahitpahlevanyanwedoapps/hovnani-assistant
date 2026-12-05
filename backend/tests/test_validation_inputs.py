@@ -45,7 +45,7 @@ async def test_2000_chars_plus_surrounding_spaces_is_accepted(user_client: Async
 async def test_wrong_language_is_422(
     user_client: AsyncClient, session_maker: async_sessionmaker[AsyncSession], language: object
 ) -> None:
-    res = await send_message(user_client, "Ինչպե՞ս օգնել երեխային քնել", language=language)
+    res = await send_message(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", language=language)
     assert res.status_code == 422
     assert await count_rows(session_maker, Message) == 0
 
@@ -53,12 +53,14 @@ async def test_wrong_language_is_422(
 @pytest.mark.parametrize("language", ["hy", "en"])
 async def test_both_languages_are_accepted(user_client: AsyncClient, language: str) -> None:
     assert (
-        await send_message(user_client, "How do I help my child sleep?", language=language)
+        await send_message(user_client, "How do I help my 2-year-old sleep?", language=language)
     ).status_code == 200
 
 
 async def test_language_defaults_to_hy(user_client: AsyncClient) -> None:
-    res = await user_client.post("/api/chat/messages", json={"content": "Ինչպե՞ս օգնել երեխային քնել"})
+    res = await user_client.post(
+        "/api/chat/messages", json={"content": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"}
+    )
     assert res.status_code == 200
 
 

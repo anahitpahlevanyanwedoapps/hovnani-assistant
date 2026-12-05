@@ -67,6 +67,7 @@ async def my_ratings(
 
 async def recent_history(session: AsyncSession, conversation_id: uuid.UUID) -> list[dict]:
     """The last HISTORY_LIMIT saved messages, oldest first, as {"role", "content"} for the graph.
+    An assistant message that asked for a fact also carries "asked_fact" (see app/ai/facts.py).
 
     Call it BEFORE saving the new question, so the question isn't sent twice.
     """
@@ -76,7 +77,14 @@ async def recent_history(session: AsyncSession, conversation_id: uuid.UUID) -> l
         .order_by(Message.created_at.desc(), Message.role)
         .limit(HISTORY_LIMIT)
     )
-    return [{"role": m.role, "content": m.content} for m in reversed(list(rows))]
+    return [_turn(m) for m in reversed(list(rows))]
+
+
+def _turn(m: Message) -> dict:
+    turn = {"role": m.role, "content": m.content}
+    if m.asked_fact:
+        turn["asked_fact"] = m.asked_fact
+    return turn
 
 
 def new_conversation(session: AsyncSession, user_id: uuid.UUID, first_question: str) -> Conversation:

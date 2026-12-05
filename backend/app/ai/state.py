@@ -15,18 +15,31 @@ class ChatState(TypedDict, total=False):
     """Everything the graph knows about one question. Nodes return only the keys they change."""
 
     question: str
-    # earlier turns, oldest first: [{"role": "user" | "assistant", "content": "..."}]
+    # earlier turns, oldest first: [{"role": "user" | "assistant", "content": "..."}]; an assistant turn
+    # that asked for a fact also has "asked_fact": "child_age" | "grade" (see app/ai/facts.py)
     history: list[dict]
     language: Language
     # set by `route`: {"intent", "collection", "confidence", "topic", "medical"} (see RouteInfo)
     route: dict | None
     # knowledge collection picked by `route` (a slug from collections.yaml), None = no fitting collection
     collection: str | None
+    # set by `analyze` for questions: SituationAnalysis.model_dump() (app/ai/nodes/analyze.py), else None
+    analysis: dict | None
+    # set by `route` when the message is only the fact the assistant asked for ("1–3"): then `question`
+    # becomes the previous user question. {"question", "fact", "text", "fields"}
+    # (see app/ai/facts.py resolve_fact_reply)
+    fact_reply: dict | None
+    # set by `clarify_fact`: the fact it asked for and the quick-reply chips offered with the question
+    asked_fact: str | None
+    quick_replies: list[str] | None
     # retrieved source chunks, numbered [1], [2]… in this order (see Passage)
     passages: list[dict]
     answer: str
     # passages the answer actually cited, in the frontend Citation shape (see Citation)
     citations: list[dict]
+    # "high" | "medium" | "low" | "none" | None, set by `output_check` (rules in app/ai/confidence.py; the
+    # chat router computes it from the final state for paths that skip output_check)
+    confidence: str | None
     status: Status | None
     # suggestion of human help, e.g. {"kind": "medical", "urgent": True}
     referral: dict | None
@@ -91,6 +104,9 @@ ReviewFlag = Literal[
     "emergency_check_error",  # emergency check failed, treated as "not an emergency"
     "router_fallback",  # LLM router failed, keyword routing was used
     "router_low_confidence",  # router confidence < ROUTER_MIN_CONFIDENCE + 0.2
+    "analysis_error",  # situation analysis failed or timed out; the question was answered without it
+    "high_urgency",  # the analysis rated the situation as urgent (not an emergency); specialist suggested
+    "asked_for_info",  # the assistant asked for a missing key fact (age / grade) instead of answering (info)
     "retrieval_error",  # Knowledge Base search failed (the user got "not covered")
     "retrieval_weak",  # best passage score < RETRIEVE_MIN_SCORE + 0.15
     "retrieval_query_truncated",  # long question: only its end was used as the search query (informational)
@@ -103,7 +119,7 @@ ReviewFlag = Literal[
 ]
 REVIEW_FLAGS: tuple[str, ...] = ReviewFlag.__args__  # type: ignore[attr-defined]
 # flags that alone don't put a message in the review queue
-INFO_FLAGS = frozenset({"not_covered", "retrieval_query_truncated"})
+INFO_FLAGS = frozenset({"not_covered", "retrieval_query_truncated", "asked_for_info"})
 
 
 def needs_review(flags: list[str]) -> bool:

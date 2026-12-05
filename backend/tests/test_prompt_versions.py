@@ -42,8 +42,8 @@ def test_built_prompts_and_emergency_text_have_no_version_line() -> None:
 
 
 async def test_graph_reports_prompt_versions_per_node() -> None:
-    _, final = await run_graph({"question": "Ինչպե՞ս օգնել երեխային քնել", "language": "hy"})
-    assert final["prompt_versions"] == {"guardrails": "v1", "route": "v1", "answer": "v1"}
+    _, final = await run_graph({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
+    assert final["prompt_versions"] == {"guardrails": "v1", "route": "v1", "analyze": "v1", "answer": "v2"}
 
     _, final = await run_graph({"question": "Hello!", "language": "en"})
     assert final["prompt_versions"] == {"guardrails": "v1", "route": "v1", "converse": "v1"}

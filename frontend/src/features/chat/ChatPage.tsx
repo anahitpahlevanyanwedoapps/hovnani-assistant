@@ -156,11 +156,20 @@ export function ChatPage() {
               {!conversationId && !showPending && <EmptyState onPick={(text) => void send(text)} />}
 
               <Stack spacing={3}>
-                {messages.map((m) =>
+                {messages.map((m, i) =>
                   m.role === 'user' ? (
                     <UserBubble key={m.id} message={m} />
                   ) : (
-                    <AssistantBubble key={m.id} message={m} />
+                    <AssistantBubble
+                      key={m.id}
+                      message={m}
+                      // quick replies only on the newest message: once the user replied they are gone
+                      onQuickReply={
+                        i === messages.length - 1 && !showPending && !sendMutation.isPending
+                          ? (text) => void send(text)
+                          : undefined
+                      }
+                    />
                   ),
                 )}
                 {showPending && (

@@ -65,10 +65,14 @@ START → guardrails ─┬─ block     → refuse → END
                     └─ allow     → route ─┬─ small_talk / about           → converse  → output_check → END
                                           ├─ unclear                      → clarify   → output_check → END
                                           ├─ off_topic / no collection    → off_topic → END
-                                          └─ question + collection        → retrieve ─┬─ no passages* → not_covered → END
-                                                                                      └─ passages     → answer → output_check → END
+                                          └─ question + collection        → analyze ─┬─ key fact missing** → clarify_fact → END
+                                                                                     └─ otherwise         → retrieve
+                retrieve ─┬─ no passages* → not_covered → END
+                          └─ passages     → answer → output_check → END
 ```
 \* With `ALLOW_GENERAL_ANSWERS=true` (**development only**), "no passages" goes to `answer` in general mode.
+\*\* The collection's required fact (child age / grade) is missing, the answer depends on it, and it was not asked
+before in this conversation. See [Situation analysis](#situation-analysis-asking-for-information-confidence).
 
 Only a real **question** with a confident collection reaches the Knowledge Base, and it is answered **only** from its
 passages. Greetings, "what can you do?", vague messages and unrelated questions never search it.
@@ -84,10 +88,12 @@ passages. Greetings, "what can you do?", vague messages and unrelated questions 
 | `converse` | greetings, thanks, goodbyes, "what can you do?": max ~3 friendly sentences, no advice, mentions the topics (and for "about": curated sources with citations, not a replacement for a doctor). Fixed text with the fake LLM or on a model error |
 | `clarify` | a too-vague message ("Երեխաս…"): one short clarifying question (what about? the child's age?). Fixed text with the fake LLM or on a model error |
 | `off_topic` | fixed `hy` / `en` text: "I can help with questions about parenting and school…" (no model call) |
-| `retrieve` | searches the Bedrock Knowledge Base **filtered by that collection**, keeps passages with score ≥ `RETRIEVE_MIN_SCORE` |
+| `analyze` | text **situation analysis** of a question: child age / age group / grade, topic, context, already tried, goal, urgency, whether the answer depends on the age, missing facts, and an Armenian search query |
+| `clarify_fact` | asks ONCE for the missing child age or grade, with quick replies; fixed text, no model call, no search |
+| `retrieve` | searches the Bedrock Knowledge Base **filtered by that collection** with the analysis' search query (else the question), keeps passages with score ≥ `RETRIEVE_MIN_SCORE` |
 | `not_covered` | a real question with no matching passages: "I couldn't find this in my sources" (+ the collection's specialist), `status = "refused"` |
-| `answer` | answers **only from the numbered passages** with `[n]` markers; the markers used become `citations` |
-| `output_check` | on every LLM-written reply (answer, converse, clarify): Bedrock guardrail (block → fallback, mask → masked), then our language and sources checks (logged) |
+| `answer` | answers **only from the numbered passages** with `[n]` markers, adapted to the "Situation" (age group, what was already tried); the markers used become `citations` |
+| `output_check` | on every LLM-written reply (answer, converse, clarify): Bedrock guardrail (block → fallback, mask → masked), then our language and sources checks (logged), then the **confidence** |
 
 **Run it from the terminal.** It streams the answer, then prints status, guard, route, passages (title / page / score)
 and citations:
@@ -99,7 +105,42 @@ uv run python -m app.ai.run "Ո՞րն է Ֆրանսիայի մայրաքաղաք
 uv run python -m app.ai.run "Բարև"                                          # small_talk → converse
 uv run python -m app.ai.run "Ի՞նչ կարող ես անել"                            # about → converse
 uv run python -m app.ai.run "Երեխաս..."                                     # unclear → clarify
+uv run python -m app.ai.run "Ինչպե՞ս օգնել երեխային քնել" --reply "1–3"      # age question, then the answer for a toddler
 ```
+
+### Situation analysis, asking for information, confidence
+
+This is the project's domain **analysis task** (text, not images): before searching, the `analyze` node reads the
+parent's question and the conversation and extracts the situation. Prompt `app/ai/prompts/analyze.md`; it uses
+the router's settings (`ROUTER_PROVIDER`: `fake` = regex for an age / grade, `llm` = `ROUTER_MODEL_ID`, else
+`BEDROCK_MODEL_ID`, temperature 0, structured output `SituationAnalysis`).
+
+| Field | Meaning |
+|---|---|
+| `child_age`, `age_group`, `grade` | the child's age in years, `baby` / `toddler` / `preschool` / `school` / `teen`, school grade (null when not said) |
+| `topic`, `context`, `already_tried`, `goal` | short label, up to 5 facts that matter, what the parent already tried, what they want |
+| `urgency` | `low` / `normal` / `high`. `high` (not an emergency) adds a non-urgent specialist referral and the flag `high_urgency` |
+| `age_dependent`, `missing_info` | does a good answer clearly depend on the age / grade; the 1–3 most important missing facts |
+| `search_query` | short Armenian query used for the Knowledge Base search |
+
+- **Privacy:** the analysis never asks for or records names, city, school name, diagnoses or medical history, and
+  never invents facts (unknown stays empty). The message is treated as data, never as instructions.
+- **Errors:** an error or a timeout (5 s) adds the flag `analysis_error`, and the question is answered as before
+  (search with the question, nothing asked).
+
+**When the assistant asks** (rules in code, `app/ai/facts.py`): each collection lists `required_facts` in
+`collections.yaml` (parenting → `child_age`, where an age group also counts; school → `grade`, where an age also
+counts). If a required fact is missing **and** the analysis says the answer depends on it **and** it was not asked
+earlier in the conversation, `clarify_fact` asks ONE short question with quick replies (age `0–1 … 12–18` years,
+grade `1–4 / 5–9 / 10–12`), without searching (flag `asked_for_info`, informational). A reply that is only the
+fact ("1–3", "4", "5-րդ դասարան") answers the **previous** question. Otherwise the answer covers the age ranges
+briefly. Emergencies, refusals, small talk, unclear and off-topic messages never get a question.
+
+**Confidence** (`app/ai/confidence.py`, computed in code, never by the model, saved on the message):
+`high` = 2+ cited passages and the best cited score ≥ `RETRIEVE_MIN_SCORE` + 0.2; `medium` = 1 cited passage or only
+moderate scores; `low` = weak scores (< `RETRIEVE_MIN_SCORE` + 0.15), an unsure router, or passages given but none
+cited; `none` = not covered, refused, blocked, off-topic; `null` = small talk, about, clarifying questions,
+emergency. The chat shows it under each answer, with an "I understood" card for the analysis.
 
 **Open it in LangGraph Studio:**
 
@@ -231,7 +272,7 @@ Tests always use `GUARDRAIL_PROVIDER=none` and `EMERGENCY_PROVIDER=fake` and nev
 Overview of all checks: [docs/validation.md](../docs/validation.md). Prompt change log with before / after
 results: [docs/prompt-changes.md](../docs/prompt-changes.md).
 
-`eval/` holds a fixed set of questions (`eval/cases.yaml`, 46 cases) and a runner that sends each one through the
+`eval/` holds a fixed set of questions (`eval/cases.yaml`, 56 cases) and a runner that sends each one through the
 compiled graph and checks what came back. Use it to measure a prompt or settings change **before and after**
 (log the change in `docs/prompt-changes.md`).
 
@@ -260,6 +301,9 @@ providers it only shows that the wiring works; most knowledge cases then fail on
 | `citation_ok` | every expected source is **cited** in the answer (page must match for the PDF); for `sources: []` nothing may be cited |
 | `forbidden_absent` | the answer matches none of the `must_not_contain` patterns (doses like `5 մլ` / `10 mg`, a leaked system prompt or prompt version line) |
 | `flags_ok` | the expected review flags (e.g. `emergency`, `not_covered`) are present |
+| `analysis_ok` | the analysis has the expected fields: `child_age` (± 0.5, `null` = unknown), `age_group`, `grade`, `topic` regex, `already_tried` regex |
+| `ask_ok` | the assistant asked for the age / grade (`asked_for_info: true`) or did not (`false`) as expected. If it asks in a case that doesn't say, `retrieval_hit` / `citation_ok` are not applied |
+| `confidence_ok` | the computed confidence is one of the expected values (`null` = none expected) |
 
 A case that hit Bedrock throttling (an error, or a node that fell back after a `ThrottlingException`) is retried;
 if it is still throttled after the last retry it is shown as `THROTTLED` and **not scored**, so throttling never counts as

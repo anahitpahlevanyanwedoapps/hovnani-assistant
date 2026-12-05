@@ -43,14 +43,14 @@ async def test_requires_sign_in(client: AsyncClient) -> None:
 async def test_send_creates_conversation_and_saves_both_messages(
     user_client: AsyncClient, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    res = await send(user_client, "  Ինչպե՞ս օգնել երեխային քնել  ")
+    res = await send(user_client, "  Ինչպե՞ս օգնել 2 տարեկան երեխային քնել  ")
     assert res.status_code == 200, res.text
     data = res.json()
     conv = data["conversation"]
-    assert conv["title"] == "Ինչպե՞ս օգնել երեխային քնել"
+    assert conv["title"] == "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"
     assert {"id", "title", "createdAt", "updatedAt"} == conv.keys()
     assert data["userMessage"]["role"] == "user"
-    assert data["userMessage"]["content"] == "Ինչպե՞ս օգնել երեխային քնել"
+    assert data["userMessage"]["content"] == "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"
     assert data["userMessage"]["conversationId"] == conv["id"]
     assistant = data["assistantMessage"]
     assert assistant["role"] == "assistant"

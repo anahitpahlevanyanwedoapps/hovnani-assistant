@@ -52,8 +52,17 @@ Message = {
   citations?: Citation[],                              // assistant messages only
   referral?: { kind: 'family' | 'medical' | 'priest', urgent: boolean } | null,
   feedback?: 'up' | 'down' | null,                    // assistant messages only: the signed-in user's own rating
+  analysis?: Analysis | null,                         // assistant messages only: what was understood (questions only)
+  confidence?: 'high' | 'medium' | 'low' | 'none' | null, // assistant messages only, see below
+  askedFact?: 'child_age' | 'grade' | null,           // set when the message asks for a missing fact
+  quickReplies?: string[] | null,                     // chips offered with that question, e.g. ["0–1", "1–3", …]
 }
 Citation = { id, sourceTitle, author: string | null, page: number | null, collection: string, url: string | null }
+Analysis = {                                           // snake_case keys: stored as the analysis node returns it
+  child_age: number | null, age_group: 'baby' | 'toddler' | 'preschool' | 'school' | 'teen' | null,
+  grade: number | null, topic: string, context: string[], already_tried: string[], goal: string | null,
+  urgency: 'low' | 'normal' | 'high', age_dependent: boolean, missing_info: string[], search_query: string,
+}
 SendMessageResponse = { conversation, userMessage, assistantMessage }
 ```
 
@@ -72,6 +81,17 @@ SendMessageResponse = { conversation, userMessage, assistantMessage }
 - **`referral`**: a suggestion of human help, never a booking. `urgent: true` only for emergencies (shown as a red
   notice). Otherwise it's a hint: `medical` for health topics or when the answer guardrail blocked a medical answer,
   or the collection's specialist (`family`, `priest`) when the sources don't cover the question. `null` = none.
+- **`confidence`**: computed in code (never by the model) from the cited passages and their scores:
+  `high` = 2+ cited passages and the best score ≥ `RETRIEVE_MIN_SCORE` + 0.2; `medium` = 1 cited passage or only
+  moderate scores; `low` = weak scores, an unsure router, or passages given but none cited; `none` = not covered,
+  refused, blocked or no sources. `null` = no sourced answer was expected (small talk, about, clarifying or
+  age / grade question, emergency).
+- **`askedFact` / `quickReplies`**: the Assistant asks for the child's age (`child_age`) or grade (`grade`) at most
+  once per conversation, only when the answer depends on it. Tapping a chip sends its text as the next user
+  message; the Assistant then answers the earlier question. Chips: age `0–1, 1–3, 3–6, 6–12, 12–18` (years), grade
+  `1–4, 5–9, 10–12`.
+- **`analysis`**: what the Assistant understood from the question. It never contains names, city, school name or
+  medical history (the analysis is told to leave them out).
 
 ## Feedback (session required)
 
@@ -105,7 +125,7 @@ Superusers are set with `uv run python -m app.cli make-admin <email>` (never thr
 
 ```ts
 ReviewFlag = 'guardrail_error' | 'guardrail_blocked_harmful' | 'emergency_check_error' | 'router_fallback'
-  | 'router_low_confidence' | 'retrieval_error' | 'retrieval_weak' | 'retrieval_query_truncated' | 'no_citations'
+  | 'router_low_confidence' | 'analysis_error' | 'high_urgency' | 'asked_for_info' | 'retrieval_error' | 'retrieval_weak' | 'retrieval_query_truncated' | 'no_citations'
   | 'language_mismatch' | 'output_blocked' | 'output_guardrail_error' | 'emergency' | 'not_covered'
 ReviewItem = {
   id, conversationId, userId,              // the user by id only: no email or name

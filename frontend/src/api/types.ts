@@ -66,6 +66,32 @@ export interface Message {
   status?: AnswerStatus;
   /** assistant messages only: the signed-in user's own rating */
   feedback?: Rating | null;
+  /** assistant messages only: what the assistant understood from the question */
+  analysis?: Analysis | null;
+  /** assistant messages only: how well the sources support the answer (computed by the backend) */
+  confidence?: Confidence | null;
+  /** set when this message asks for a missing fact; quickReplies are the chips to offer with it */
+  askedFact?: AskedFact | null;
+  quickReplies?: string[] | null;
+}
+
+export type Confidence = 'high' | 'medium' | 'low' | 'none';
+export type AskedFact = 'child_age' | 'grade';
+export type AgeGroup = 'baby' | 'toddler' | 'preschool' | 'school' | 'teen';
+
+/** Situation analysis of a question. snake_case keys on purpose: stored as the backend analysis returns it. */
+export interface Analysis {
+  child_age: number | null;
+  age_group: AgeGroup | null;
+  grade: number | null;
+  topic: string;
+  context: string[];
+  already_tried: string[];
+  goal: string | null;
+  urgency: 'low' | 'normal' | 'high';
+  age_dependent: boolean;
+  missing_info: string[];
+  search_query: string;
 }
 
 // ---------- Feedback ----------
@@ -95,6 +121,9 @@ export const REVIEW_FLAGS = [
   'emergency_check_error',
   'router_fallback',
   'router_low_confidence',
+  'analysis_error',
+  'high_urgency',
+  'asked_for_info',
   'retrieval_error',
   'retrieval_weak',
   'retrieval_query_truncated',

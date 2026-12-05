@@ -20,6 +20,7 @@ from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.ai.collections import enabled_collections
+from app.ai.facts import resolve_fact_reply
 from app.ai.prompt_files import load_prompt, prompt_version
 from app.ai.state import ChatState
 from app.core.settings import get_settings
@@ -68,10 +69,14 @@ async def route(state: ChatState) -> ChatState:
 
     `collection` is set only for a "question" with a collection at >= ROUTER_MIN_CONFIDENCE.
     Referral rule in code (not the model): a medical question -> non-urgent medical referral.
+    A message that is only the fact the assistant just asked for ("1–3") is routed as the previous user
+    question, which becomes `question` (`fact_reply` keeps the fact for `analyze`; see app/ai/facts.py).
     """
-    result, fell_back = await classify_route(
-        state["question"], state.get("history", []), state.get("language", "hy")
-    )
+    history = state.get("history", [])
+    language = state.get("language", "hy")
+    fact_reply = resolve_fact_reply(state["question"], history, language)
+    question = fact_reply["question"] if fact_reply else state["question"]
+    result, fell_back = await classify_route(question, history, language)
     min_confidence = get_settings().router_min_confidence
     picked = result.collection if result.collection != NONE else None
     collection = picked if result.confidence >= min_confidence else None
@@ -99,6 +104,10 @@ async def route(state: ChatState) -> ChatState:
         "collection": collection,
         "prompt_versions": {"route": prompt_version(PROMPT_FILE)},
     }
+    if fact_reply:
+        log.info("route: reply with the requested %s; answering the previous question", fact_reply["fact"])
+        update["question"] = question
+        update["fact_reply"] = fact_reply
     if result.medical:
         update["referral"] = {"kind": "medical", "urgent": False}
     if flags:

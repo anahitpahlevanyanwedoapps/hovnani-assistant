@@ -10,6 +10,8 @@ from pydantic import BaseModel, Field, field_validator
 CONFIG_FILE = Path(__file__).resolve().parent / "collections.yaml"
 
 SpecialistKind = Literal["family", "medical", "priest"]
+# facts the assistant may ask for (app/ai/facts.py knows how to ask and what counts as "given")
+RequiredFact = Literal["child_age", "grade"]
 
 
 class Collection(BaseModel):
@@ -20,7 +22,15 @@ class Collection(BaseModel):
     examples: list[str] = Field(min_length=1)
     answer_rules: list[str] = []
     specialist_kind: SpecialistKind | None = None
+    required_facts: list[RequiredFact] = []
     enabled: bool = True
+
+    @field_validator("required_facts")
+    @classmethod
+    def _no_duplicate_facts(cls, value: list[str]) -> list[str]:
+        if len(value) != len(set(value)):
+            raise ValueError(f"duplicate required_facts: {value}")
+        return value
 
     def name(self, language: str) -> str:
         return self.name_en if language == "en" else self.name_hy

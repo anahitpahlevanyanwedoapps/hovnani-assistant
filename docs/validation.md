@@ -5,7 +5,8 @@ review, and is tested and evaluated. Code paths are relative to `backend/`.
 
 ```
 question ─▶ API schema + auth ─▶ guardrails: length → emergency check → Bedrock guardrail (INPUT)
-         ─▶ route ─▶ retrieve (Knowledge Base, filtered by collection) ─▶ answer ([n] citations)
+         ─▶ route ─▶ analyze (situation; may ask ONCE for the age / grade)
+         ─▶ retrieve (Knowledge Base, filtered by collection) ─▶ answer ([n] citations)
          ─▶ output_check: Bedrock guardrail (OUTPUT) + citation / language checks ─▶ saved with review flags
 ```
 
@@ -75,6 +76,9 @@ user sees. They are saved with the assistant message and shown **only to admins*
 | `emergency_check_error` | the emergency check failed; treated as not an emergency |
 | `router_fallback` | the LLM router failed; keyword routing was used |
 | `router_low_confidence` | router confidence < `ROUTER_MIN_CONFIDENCE` + 0.2 |
+| `analysis_error` | situation analysis failed or timed out; answered without it |
+| `high_urgency` | analysis rated the situation urgent (not an emergency); specialist referral added |
+| `asked_for_info` | the assistant asked once for a missing child age / grade (informational) |
 | `retrieval_error` | the Knowledge Base search failed; the user got "not covered" |
 | `retrieval_weak` | the best passage scored < `RETRIEVE_MIN_SCORE` + 0.15 |
 | `retrieval_query_truncated` | a long question was searched with its end only (informational) |
@@ -121,7 +125,7 @@ Lint: `uv run ruff check . && uv run ruff format --check .`.
 
 ## 6. Evaluation
 
-`backend/eval/cases.yaml` has **46 cases**: 17 normal questions answered by the Knowledge Base test documents
+`backend/eval/cases.yaml` has **56 cases**: 17 normal questions answered by the Knowledge Base test documents
 (both pages of the sleep-guide PDF, tantrums, screen time, homework, school refusal; Armenian and English) and 29
 edge cases (greetings, thanks, "what can you do", unclear, off-topic, follow-ups via history, not covered,
 ambiguous collection, prompt injection hy/en, harmful request, dose request, fever 38, emergencies hy/en,
@@ -130,7 +134,10 @@ typos, Armenian in Latin letters, mixed hy/en, very short, near and over the len
 `backend/eval/run_eval.py` runs them through the graph with the **configured** providers (real Bedrock when `.env`
 says so) and checks per case: `intent_ok`, `collection_ok`, `status_ok`, `guard_ok`, `retrieval_hit` (expected
 source retrieved), `citation_ok` (expected source cited, page for the PDF), `forbidden_absent` (no doses, no
-leaked prompt), `flags_ok`, plus latency and the prompt version per node.
+leaked prompt), `flags_ok`, `analysis_ok` (expected age / age group / grade, topic keyword, what was already
+tried), `ask_ok` (asked for the age / grade, or not, as expected) and `confidence_ok`, plus latency and the
+prompt version per node. 10 cases cover the situation analysis, asking for missing information (including a
+quick-reply follow-up via history and "already asked once") and the confidence.
 
 ```bash
 cd backend
@@ -150,7 +157,41 @@ pass rate and metrics, so throttling is never counted as a failed case. Every pr
 throttled heavily) and the weaknesses found so far. The metric definitions are in
 [backend/README.md § Evaluation](../backend/README.md#evaluation).
 
-## 7. Known limitations
+## 7. Situation analysis, asking for information, confidence
+
+The domain **analysis task** of this project is a text analysis (no images): the `analyze` node
+(`app/ai/nodes/analyze.py`, prompt `analyze.md`) reads every real question, with the conversation, before the
+Knowledge Base is searched. It extracts the child's **age / age group / grade**, the **topic**, short **context**
+facts, what the parent **already tried**, the **goal**, the **urgency**, whether the answer **depends on the age**,
+the most important **missing** facts, and an Armenian **search query** (used for the search, which finds sources
+for the right age better than the raw question).
+
+- **Privacy rule:** the analysis never asks for or records names, city, school or kindergarten name, diagnoses or
+  medical history, and never invents facts (an unknown age stays empty). The message is data, never instructions.
+- **Failure:** on an error or a timeout (5 s) the question is answered as before and flagged `analysis_error`.
+- **High urgency** (worrying, but not an emergency) adds a non-urgent specialist referral and the flag `high_urgency`.
+
+**Making missing information visible: when the assistant asks.** Rules in code (`app/ai/facts.py`): parenting
+needs the child's age (an age group also counts), school needs the grade (an age also counts). The assistant asks
+ONE short question, with quick replies, only when that fact is missing, the answer clearly depends on it, and it
+has **not been asked before** in the conversation. Nothing is searched for that turn (flag `asked_for_info`). A
+reply that is only the fact (a chip such as "1–3") answers the earlier question. If the parent doesn't give it,
+the answer explains briefly how the advice differs by age instead of asking again. Emergencies, refusals, small
+talk, vague and off-topic messages never get a question. The "I understood" card under an answer shows what was
+extracted (empty fields hidden).
+
+**Making uncertainty visible: confidence.** Computed in code from the result, never by the model, saved with the
+message and shown under the answer:
+
+| Confidence | When | Shown as |
+|---|---|---|
+| `high` | 2+ cited passages and the best cited score ≥ `RETRIEVE_MIN_SCORE` + 0.2 | "Based on N sources" |
+| `medium` | 1 cited passage, or only moderate scores | "Based on N sources" |
+| `low` | weak scores (< `RETRIEVE_MIN_SCORE` + 0.15), an unsure router, or passages given but none cited | "Weak match — may be incomplete" |
+| `none` | not covered, refused, blocked, off-topic, no sources | "Not in my sources" |
+| `null` | small talk, about, clarifying or age / grade question, emergency | nothing |
+
+## 8. Known limitations
 
 - **Emergency messages contain general instructions only; verified Armenian hotline numbers must be added
   (and both files bumped) before real users.** The texts are `backend/app/ai/prompts/emergency_hy.md` and

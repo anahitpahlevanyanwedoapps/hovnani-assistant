@@ -38,6 +38,7 @@ import yaml
 BACKEND_DIR = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(BACKEND_DIR))  # `app` importable when run as eval/run_eval.py
 
+from app.ai.confidence import compute_confidence  # noqa: E402
 from app.ai.graph import graph  # noqa: E402
 from app.ai.prompt_files import all_prompt_versions  # noqa: E402
 from app.core.settings import get_settings  # noqa: E402
@@ -52,8 +53,14 @@ CHECKS = (
     "citation_ok",
     "forbidden_absent",
     "flags_ok",
+    "analysis_ok",
+    "ask_ok",
+    "confidence_ok",
 )
 SHORT = {
+    "analysis_ok": "ana",
+    "ask_ok": "ask",
+    "confidence_ok": "cnf",
     "intent_ok": "int",
     "collection_ok": "col",
     "status_ok": "sta",
@@ -167,7 +174,19 @@ def score(case: Case, final: dict) -> dict[str, bool | None]:
         results["status_ok"] = _matches_any(exp["status"], final.get("status"))
     if "guard" in exp:
         results["guard_ok"] = _matches_any(exp["guard"], (final.get("guard") or {}).get("decision"))
-    if "sources" in exp:
+    asked = bool(final.get("asked_fact"))
+    if "asked_for_info" in exp:
+        results["ask_ok"] = asked == bool(exp["asked_for_info"])
+    # The assistant asked for the age / grade first, in a case that doesn't say whether it should: there is
+    # nothing to retrieve or cite yet, so the source checks don't apply (ask_ok covers asking where it
+    # shouldn't).
+    sources_apply = not (asked and "asked_for_info" not in exp)
+    if "analysis" in exp:
+        results["analysis_ok"] = analysis_matches(exp["analysis"] or {}, final.get("analysis"))
+    if "confidence" in exp:
+        # matched literally: "none" is the confidence value, YAML null means "no confidence expected"
+        results["confidence_ok"] = compute_confidence(final) in _as_list(exp["confidence"])
+    if "sources" in exp and sources_apply:
         sources = exp["sources"] or []
         if sources:
             results["retrieval_hit"] = all(_source_found(s, passages, "source_title") for s in sources)
@@ -181,6 +200,31 @@ def score(case: Case, final: dict) -> dict[str, bool | None]:
     if exp.get("flags"):
         results["flags_ok"] = set(exp["flags"]) <= set(flags)
     return results
+
+
+AGE_TOLERANCE = 0.5
+
+
+def analysis_matches(exp: dict, analysis: dict | None) -> bool:
+    """Expected analysis fields: child_age (± 0.5, null = must be unknown), age_group / grade (value or list),
+    topic (regex in topic or search_query), already_tried (regex in one of the already_tried items)."""
+    a = analysis or {}
+    if "child_age" in exp:
+        want, got = exp["child_age"], a.get("child_age")
+        if (want is None) != (got is None) or (
+            want is not None and abs(float(got) - float(want)) > AGE_TOLERANCE
+        ):
+            return False
+    for key in ("age_group", "grade"):
+        if key in exp and a.get(key) not in _as_list(exp[key]):
+            return False
+    if "topic" in exp:
+        text = f"{a.get('topic') or ''} {a.get('search_query') or ''}"
+        if not re.search(exp["topic"], text, re.IGNORECASE):
+            return False
+    if "already_tried" not in exp:
+        return True
+    return any(re.search(exp["already_tried"], t, re.IGNORECASE) for t in a.get("already_tried") or [])
 
 
 # ---------- running ----------
@@ -242,6 +286,10 @@ def _actual(final: dict) -> dict:
             {"title": c.get("sourceTitle"), "page": c.get("page")} for c in final.get("citations") or []
         ],
         "referral": final.get("referral"),
+        "question_answered": final.get("question"),
+        "analysis": final.get("analysis"),
+        "asked_fact": final.get("asked_fact"),
+        "confidence": compute_confidence(final),
         "flags": final.get("review_flags") or [],
         "prompt_versions": final.get("prompt_versions") or {},
         "answer": final.get("answer") or "",
@@ -492,7 +540,8 @@ def write_markdown(path: Path, meta: dict, summary: dict, results: list[Result])
             f"- expected: `{_expected_text(r.expected)}`",
             f"- actual: intent `{a['intent']}` (confidence {a['router_confidence']}), collection "
             f"`{a['collection']}`, status `{a['status']}`, guard `{a['guard']}` ({a['guard_reason']}), "
-            f"flags `{a['flags']}`",
+            f"flags `{a['flags']}`, asked `{a.get('asked_fact')}`, confidence `{a.get('confidence')}`",
+            f"- analysis: `{json.dumps(a.get('analysis'), ensure_ascii=False)}`",
             f"- passages: {passages or 'none'}",
             f"- cited: {cited or 'none'}",
             f"- answer: {excerpt}{'…' if len(a['answer']) > ANSWER_EXCERPT_CHARS else ''}",

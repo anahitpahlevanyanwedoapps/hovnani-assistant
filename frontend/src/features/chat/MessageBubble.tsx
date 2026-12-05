@@ -7,6 +7,7 @@ import Check from '@mui/icons-material/Check';
 import { useTranslation } from 'react-i18next';
 import type { Citation, Message } from '@/api';
 import { LogoMark } from '@/components/common/Logo';
+import { ConfidenceLabel, QuickReplies, UnderstoodCard } from './AnswerDetails';
 import { FeedbackButtons } from './FeedbackButtons';
 
 /** Only allow http(s) links from the backend — never javascript:, data:, etc. */
@@ -69,9 +70,11 @@ export function UserBubble({ message, pending }: { message: Pick<Message, 'conte
 
 interface AssistantProps {
   message: Message;
+  /** set only while the quick replies may be used (newest message, nothing being sent) */
+  onQuickReply?: (text: string) => void;
 }
 
-export function AssistantBubble({ message }: AssistantProps) {
+export function AssistantBubble({ message, onQuickReply }: AssistantProps) {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
   const refused = message.status === 'refused' || message.status === 'blocked';
@@ -125,6 +128,12 @@ export function AssistantBubble({ message }: AssistantProps) {
             </Stack>
           </Box>
         )}
+
+        {onQuickReply && !!message.quickReplies?.length && (
+          <QuickReplies fact={message.askedFact} replies={message.quickReplies} onPick={onQuickReply} />
+        )}
+        <ConfidenceLabel confidence={message.confidence} sources={citations.length} />
+        {!message.askedFact && <UnderstoodCard analysis={message.analysis} />}
 
         <Stack direction="row" spacing={0.5} sx={{ mt: 1, alignItems: 'center', ml: -0.75 }}>
           <Tooltip title={copied ? t('chat.copied') : t('chat.copy')}>

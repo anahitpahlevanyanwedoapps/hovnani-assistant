@@ -50,6 +50,14 @@ class Message(Base):
     # assistant only: [{sourceTitle, author, page, collection, url}] and {kind, urgent}
     citations: Mapped[list[dict] | None] = mapped_column(JSON)
     referral: Mapped[dict | None] = mapped_column(JSON)
+    # assistant only: the situation analysis of the question (app/ai/nodes/analyze.py) and how well the
+    # sources support the answer: "high" | "medium" | "low" | "none" | None (app/ai/confidence.py)
+    analysis: Mapped[dict | None] = mapped_column(JSON)
+    confidence: Mapped[str | None] = mapped_column(String(8))
+    # assistant only, when it asked for a missing key fact: "child_age" | "grade", and the chips offered.
+    # The chat router passes asked_fact to the graph with the history, so the same fact is asked only once.
+    asked_fact: Mapped[str | None] = mapped_column(String(16))
+    quick_replies: Mapped[list[str] | None] = mapped_column(JSON)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMPAware(timezone=True), nullable=False, default=_now, index=True
     )

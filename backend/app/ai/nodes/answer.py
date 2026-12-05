@@ -1,6 +1,8 @@
 """The `answer` node: answers ONLY from the numbered Knowledge Base passages, with [n] citations.
 
-System prompt = prompts/system_hy.md + the collection's answer_rules + citation rules.
+System prompt = prompts/system_hy.md + the collection's answer_rules + a "Situation" block from the
+`analyze` node (age / age group / grade, context, already tried, goal; empty fields left out) + citation
+rules.
 General mode (no passages, only with ALLOW_GENERAL_ANSWERS=true, development): says no sources were
 found and keeps it short.
 After the model answers: the [n] markers actually used become `citations` (frontend Citation shape);
@@ -12,6 +14,7 @@ import re
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
 from app.ai.collections import get_collection
+from app.ai.facts import fact_given
 from app.ai.llm import get_llm
 from app.ai.prompt_files import load_prompt, prompt_version
 from app.ai.state import ChatState, Citation, Passage
@@ -38,7 +41,11 @@ async def answer(state: ChatState) -> ChatState:
     passages: list[Passage] = state.get("passages", [])  # type: ignore[assignment]
     collection = get_collection(state.get("collection"))
     messages: list[BaseMessage] = [
-        SystemMessage(content=_system_prompt(state.get("language", "hy"), collection, bool(passages))),
+        SystemMessage(
+            content=_system_prompt(
+                state.get("language", "hy"), collection, bool(passages), state.get("analysis")
+            )
+        ),
         *_history_messages(state.get("history", [])),
         HumanMessage(content=_with_passages(state["question"], passages)),
     ]
@@ -95,13 +102,50 @@ def _base_prompt() -> str:
     return load_prompt(PROMPT_FILE)
 
 
-def _system_prompt(language: str, collection, has_passages: bool) -> str:
+def _system_prompt(language: str, collection, has_passages: bool, analysis: dict | None = None) -> str:
     parts = [_base_prompt().replace("{language}", LANGUAGE_NAMES.get(language, LANGUAGE_NAMES["hy"]))]
     if collection and collection.answer_rules:
         rules = "\n".join(f"- {r}" for r in collection.answer_rules)
         parts.append(f"## Rules for this topic ({collection.name_en})\n{rules}")
+    situation = situation_block(analysis, collection.required_facts if collection else [])
+    if situation:
+        parts.append(situation)
     parts.append(CITATION_RULES if has_passages else GENERAL_RULES)
     return "\n\n".join(parts)
+
+
+AGE_GROUP_NAMES = {
+    "baby": "baby (0–1 years)",
+    "toddler": "toddler (1–3 years)",
+    "preschool": "preschool (3–6 years)",
+    "school": "school age (6–12 years)",
+    "teen": "teenager (12–18 years)",
+}
+FACT_NAMES = {"child_age": "the child's age", "grade": "the school grade"}
+
+
+def situation_block(analysis: dict | None, required_facts: list[str] | tuple = ()) -> str:
+    """What the parent told us (from `analyze`), as a short block for the system prompt. "" if nothing."""
+    a = analysis or {}
+    lines = []
+    if a.get("child_age") is not None:
+        lines.append(f"- Child's age: {a['child_age']:g} years")
+    if a.get("age_group"):
+        lines.append(f"- Age group: {AGE_GROUP_NAMES.get(a['age_group'], a['age_group'])}")
+    if a.get("grade") is not None:
+        lines.append(f"- School grade: {a['grade']}")
+    if a.get("context"):
+        lines.append("- Context: " + "; ".join(a["context"]))
+    if a.get("already_tried"):
+        lines.append("- Already tried: " + "; ".join(a["already_tried"]))
+    if a.get("goal"):
+        lines.append(f"- Goal: {a['goal']}")
+    unknown = [FACT_NAMES[f] for f in required_facts if f in FACT_NAMES and not fact_given(f, a)]
+    if unknown and a.get("age_dependent"):
+        lines.append("- Not known (do not ask for it): " + ", ".join(unknown))
+    if not lines:
+        return ""
+    return "## Situation (from the parent's messages; not a source, never cite it)\n" + "\n".join(lines)
 
 
 def _history_messages(history: list[dict]) -> list[BaseMessage]:

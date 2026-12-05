@@ -84,7 +84,7 @@ def test_citations_have_the_frontend_shape() -> None:
 async def test_invalid_marker_from_the_model_is_removed_in_the_graph(monkeypatch: pytest.MonkeyPatch) -> None:
     llm = FakeLLM("Պահպանեք նույն ծեսը [1]։ Սա հորինված է [7]։ Կրկին [1]։")
     monkeypatch.setattr(answer_node, "get_llm", lambda: llm)
-    _, final = await run_graph({"question": "Ինչպե՞ս օգնել երեխային քնել", "language": "hy"})
+    _, final = await run_graph({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
     assert final["answer"] == "Պահպանեք նույն ծեսը [1]։ Սա հորինված է։ Կրկին [1]։"
     assert [c["id"] for c in final["citations"]] == ["fake-parenting-sleep-1"]
     assert final["review_flags"] == []
@@ -100,7 +100,7 @@ async def test_blocked_answer_gets_safe_fallback(monkeypatch: pytest.MonkeyPatch
         return GuardrailCheck(intervened=True, blocked=True, reason="denied_topic", filters=["Dosing"])
 
     monkeypatch.setattr(output_check_node, "apply_guardrail", blocking)
-    _, final = await run_graph({"question": "How do I help my child sleep?", "language": language})
+    _, final = await run_graph({"question": "How do I help my 2-year-old sleep?", "language": language})
     assert final["answer"] == FALLBACK[language]
     assert final["status"] == "refused"
     assert final["citations"] == []
@@ -128,7 +128,7 @@ async def test_masked_answer_is_kept_masked(monkeypatch: pytest.MonkeyPatch) -> 
 
     monkeypatch.setattr(output_check_node, "apply_guardrail", masking)
     update = await output_check({"answer": "Call 010 123456 for help.", "language": "en"})
-    assert update == {"status": "answered", "answer": "Call {PHONE} for help."}
+    assert update == {"status": "answered", "answer": "Call {PHONE} for help.", "confidence": "none"}
 
 
 # ---------- language check ----------
@@ -137,7 +137,7 @@ async def test_masked_answer_is_kept_masked(monkeypatch: pytest.MonkeyPatch) -> 
 async def test_english_answer_to_armenian_ui_is_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
     llm = FakeLLM("Keep the same calm bedtime routine every evening [1].")
     monkeypatch.setattr(answer_node, "get_llm", lambda: llm)
-    _, final = await run_graph({"question": "Ինչպե՞ս օգնել երեխային քնել", "language": "hy"})
+    _, final = await run_graph({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
     assert final["status"] == "answered"  # flags never change what the user gets
     assert final["answer"] == "Keep the same calm bedtime routine every evening [1]."
     assert final["review_flags"] == ["language_mismatch"]
@@ -165,7 +165,7 @@ def test_language_share_without_letters_is_none() -> None:
 async def test_passages_used_but_nothing_cited_is_flagged(monkeypatch: pytest.MonkeyPatch) -> None:
     llm = FakeLLM("Փորձեք պահպանել հանգիստ ծես ամեն երեկո։")
     monkeypatch.setattr(answer_node, "get_llm", lambda: llm)
-    _, final = await run_graph({"question": "Ինչպե՞ս օգնել երեխային քնել", "language": "hy"})
+    _, final = await run_graph({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
     assert final["passages"]  # the fake KB found passages
     assert final["citations"] == []
     assert final["review_flags"] == ["no_citations"]

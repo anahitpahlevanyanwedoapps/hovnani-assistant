@@ -7,6 +7,7 @@ import uuid
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from app.ai.confidence import compute_confidence
 from app.ai.graph import graph
 from app.ai.state import needs_review
 from app.auth.backend import current_active_user
@@ -129,6 +130,10 @@ async def send_message(
             citations=result.get("citations") or [],
             referral=result.get("referral"),
             collection=result.get("collection"),
+            analysis=result.get("analysis"),
+            confidence=compute_confidence(result),
+            asked_fact=result.get("asked_fact"),
+            quick_replies=result.get("quick_replies"),
             review_flags=flags,
             needs_review=needs_review(flags),
         )

@@ -54,7 +54,7 @@ async def stored(session_maker: async_sessionmaker[AsyncSession], message_id: st
 
 
 async def test_normal_answer_has_no_flags() -> None:
-    final = await graph.ainvoke({"question": "Ինչպե՞ս օգնել երեխային քնել", "language": "hy"})
+    final = await graph.ainvoke({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
     assert final["review_flags"] == []
 
 
@@ -102,7 +102,7 @@ async def test_flags_are_saved_with_the_answer(
 async def test_feedback_up_then_down_then_up(
     user_client: AsyncClient, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    data = await send(user_client, "Ինչպե՞ս օգնել երեխային քնել")
+    data = await send(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել")
     answer_id = data["assistantMessage"]["id"]
     conv_id = data["conversation"]["id"]
 

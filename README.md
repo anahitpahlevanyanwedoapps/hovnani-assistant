@@ -2,7 +2,10 @@
 
 The chat assistant: a web chat that answers **only from curated sources** (books, articles, later Hovnani content),
 cites the source and page, says when something isn't covered, and shows a notice when a question needs a doctor
-or specialist. Product apps (e.g. Hovnani Parenting) may build on it later.
+or specialist. Before searching, it analyzes the parent's situation from the text (child's age or grade, context,
+what was already tried); when the answer depends on a missing age or grade it asks once, with quick replies, and
+it shows how well the sources support each answer (confidence label). It never asks for personal data such as
+names, city, school or medical history. Product apps (e.g. Hovnani Parenting) may build on it later.
 
 ```
 assistant/
@@ -16,7 +19,7 @@ assistant/
 
 | Doc | What |
 |---|---|
-| [docs/validation.md](docs/validation.md) | input / output checks, failure handling, review flags and feedback, tests, evaluation |
+| [docs/validation.md](docs/validation.md) | input / output checks, situation analysis, asking for missing information, confidence, failure handling, review flags and feedback, tests, evaluation |
 | [docs/prompt-changes.md](docs/prompt-changes.md) | how prompts are changed and measured; log of every prompt change with eval results |
 | [docs/api-contract.md](docs/api-contract.md) | the HTTP API between frontend and backend |
 | [docs/knowledge-contract.md](docs/knowledge-contract.md) | rules for apps that write to the Knowledge Base |

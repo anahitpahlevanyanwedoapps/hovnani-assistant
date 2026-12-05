@@ -2,9 +2,12 @@
 
 uv run python -m app.ai.run "Ինչպե՞ս օգնել երեխային քնել"
 uv run python -m app.ai.run "How do I help my child sleep?" --lang en
+uv run python -m app.ai.run "Ինչպե՞ս օգնել երեխային քնել" --reply "1–3"
 
-Streams the answer, then prints a summary: status, guard, route, passages (title / page / score, not the
-full text), citations, referral, review flags and the prompt version each node used.
+Streams the answer, then prints a summary: status, guard, route, analysis, asked fact / quick replies,
+confidence, passages (title / page / score, not the full text), citations, referral, review flags and
+the prompt version each node used. --reply sends a second message in the same conversation (e.g. a quick
+reply to the assistant's age question), with the first turn as history.
 """
 
 import argparse
@@ -12,6 +15,7 @@ import asyncio
 import json
 import sys
 
+from app.ai.confidence import compute_confidence
 from app.ai.graph import STREAMING_NODES, graph
 
 
@@ -21,6 +25,10 @@ def summary(final: dict) -> dict:
         "guard": final.get("guard"),
         "route": final.get("route"),
         "collection": final.get("collection"),
+        "question": final.get("question"),
+        "analysis": final.get("analysis"),
+        "asked_fact": final.get("asked_fact"),
+        "quick_replies": final.get("quick_replies"),
         "passages": [
             {
                 "n": i,
@@ -31,17 +39,18 @@ def summary(final: dict) -> dict:
             for i, p in enumerate(final.get("passages") or [], start=1)
         ],
         "citations": final.get("citations"),
+        "confidence": compute_confidence(final),
         "referral": final.get("referral"),
         "review_flags": final.get("review_flags") or [],
         "prompt_versions": final.get("prompt_versions") or {},
     }
 
 
-async def main(question: str, language: str) -> None:
+async def run_once(question: str, language: str, history: list[dict]) -> dict:
     final: dict = {}
     streamed = False
     async for mode, chunk in graph.astream(
-        {"question": question, "language": language, "history": []},
+        {"question": question, "language": language, "history": history},
         stream_mode=["messages", "values"],
     ):
         if mode == "messages":
@@ -52,18 +61,34 @@ async def main(question: str, language: str) -> None:
         else:
             final = chunk
 
-    # not streamed: refusals / emergency / not_covered texts (not from the LLM). If the answer was changed
-    # after streaming (unknown [n] markers removed, guardrail fallback), the final text is printed too.
+    # not streamed: refusals / emergency / not_covered / fact questions (not from the LLM). If the answer
+    # was changed after streaming (unknown [n] markers removed, guardrail fallback), the final text is
+    # printed too.
     if final.get("answer") and (not streamed or final.get("status") == "refused"):
         print(("\n\n--- final answer ---\n" if streamed else "") + final["answer"], end="")
     print("\n\n--- result ---")
     print(json.dumps(summary(final), ensure_ascii=False, indent=2))
+    return final
+
+
+async def main(question: str, language: str, reply: str | None) -> None:
+    first = await run_once(question, language, [])
+    if reply is None:
+        return
+    assistant = {"role": "assistant", "content": first.get("answer", "")}
+    if first.get("asked_fact"):
+        assistant["asked_fact"] = first["asked_fact"]
+    print(f"\n=== reply: {reply} ===\n")
+    await run_once(reply, language, [{"role": "user", "content": question}, assistant])
 
 
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")  # Armenian text on the Windows console
-    parser = argparse.ArgumentParser(description="Run the Hovnani Assistant graph once.")
+    parser = argparse.ArgumentParser(
+        description="Run the Hovnani Assistant graph once (or twice with --reply)."
+    )
     parser.add_argument("question")
     parser.add_argument("--lang", choices=["hy", "en"], default="hy")
+    parser.add_argument("--reply", help="a second message in the same conversation, e.g. 1–3")
     args = parser.parse_args()
-    asyncio.run(main(args.question, args.lang))
+    asyncio.run(main(args.question, args.lang, args.reply))

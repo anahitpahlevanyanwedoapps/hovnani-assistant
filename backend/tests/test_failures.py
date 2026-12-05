@@ -19,7 +19,7 @@ from app.knowledge import kb
 from app.models import Conversation, Message
 from tests.conftest import FakeLLM, count_rows, run_graph, send_message
 
-SLEEP_QUESTION = "Ինչպե՞ս օգնել երեխային քնել"  # fake router -> parenting, fake KB -> 2 passages
+SLEEP_QUESTION = "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"  # fake router -> parenting, fake KB -> 2 passages
 
 
 async def _raise(*_args, **_kwargs):
@@ -37,7 +37,7 @@ async def test_input_guardrail_error_allows_the_question(monkeypatch: pytest.Mon
     monkeypatch.setattr(guardrails_node, "apply_guardrail", _raise)
     visited, final = await run_graph({"question": SLEEP_QUESTION, "language": "hy"})
     assert final["guard"] == {"decision": "allow", "reason": "guardrail_error", "filters": []}
-    assert visited == ["guardrails", "route", "retrieve", "answer", "output_check"]  # fail-open
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]  # fail-open
     assert final["status"] == "answered"
     assert final["review_flags"] == ["guardrail_error"]
 
@@ -56,7 +56,7 @@ async def test_emergency_check_error_continues_normally(monkeypatch: pytest.Monk
     monkeypatch.setattr(emergency_node, "keyword_check", _raise_sync)
     visited, final = await run_graph({"question": SLEEP_QUESTION, "language": "hy"})
     assert final["guard"]["decision"] == "allow"
-    assert visited == ["guardrails", "route", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
     assert final["status"] == "answered"
     assert final["review_flags"] == ["emergency_check_error"]
 
@@ -66,7 +66,7 @@ async def test_emergency_check_error_with_llm_provider(monkeypatch: pytest.Monke
     monkeypatch.setattr(emergency_node, "_llm_check", _raise)
     # the keyword backstop decides, and the failure is reported
     assert await emergency_node.check_emergency("My child is not breathing", []) == (True, True)
-    assert await emergency_node.check_emergency("How do I help my child sleep?", []) == (False, True)
+    assert await emergency_node.check_emergency("How do I help my 2-year-old sleep?", []) == (False, True)
 
 
 async def test_both_guard_checks_failing_gives_both_flags(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -81,7 +81,7 @@ async def test_router_error_uses_keyword_fallback(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(route_node, "_llm_route", _raise)
     visited, final = await run_graph({"question": SLEEP_QUESTION, "language": "hy"})
     assert final["collection"] == "parenting"  # what the keyword router picks
-    assert visited == ["guardrails", "route", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
     assert final["status"] == "answered"
     assert final["review_flags"] == ["router_fallback"]
 
@@ -98,7 +98,7 @@ async def test_knowledge_base_error_is_not_covered(monkeypatch: pytest.MonkeyPat
     llm = FakeLLM("must not be called")
     monkeypatch.setattr(answer_node, "get_llm", lambda: llm)
     visited, final = await run_graph({"question": SLEEP_QUESTION, "language": "hy"})
-    assert visited == ["guardrails", "route", "retrieve", "not_covered"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "not_covered"]
     assert final["status"] == "refused"
     assert final["answer"].startswith(NOT_FOUND["hy"])
     assert final["review_flags"] == ["retrieval_error", "not_covered"]

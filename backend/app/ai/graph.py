@@ -5,7 +5,9 @@
                         --allow------> route --small_talk / about----------> converse -> output_check -> END
                                              --unclear----------------------> clarify  -> output_check -> END
                                              --off_topic / no collection----> off_topic -> END
-                                             --question + collection--------> retrieve
+                                             --question + collection--------> analyze
+                analyze  --key fact missing (age-dependent, not asked yet)--> clarify_fact -> END
+                         --otherwise--------------------------------------------> retrieve
                 retrieve --no passages*--> not_covered -> END
                          --passages------> answer -> output_check -> END
 
@@ -15,7 +17,10 @@ guardrails: input checks, our emergency detection (before the guardrail, so an e
 Bedrock guardrail on the question. route: intent + collection. Only a real question with a confident
 collection reaches retrieve (Bedrock Knowledge Base, filtered by that collection, read-only). answer: only
 from the numbered passages, with [n] citations. converse / clarify: short LLM replies without the Knowledge
-Base. output_check: Bedrock guardrail on every LLM-written reply + our language / sources checks.
+Base. analyze: text situation analysis of a question (age / grade, context, already tried, urgency,
+search query) before the search. clarify_fact: asks ONCE for a missing child age / grade with quick
+replies (rules in app/ai/facts.py). output_check: Bedrock guardrail on every LLM-written reply + our
+language / sources checks.
 
 No database or HTTP request is needed, so LangGraph Studio can load `graph` straight from this file.
 """
@@ -23,8 +28,10 @@ No database or HTTP request is needed, so LangGraph Studio can load `graph` stra
 from langgraph.graph import END, START, StateGraph
 from langgraph.graph.state import CompiledStateGraph
 
+from app.ai.nodes.analyze import analyze
 from app.ai.nodes.answer import answer
 from app.ai.nodes.clarify import clarify
+from app.ai.nodes.clarify_fact import clarify_fact, fact_to_ask
 from app.ai.nodes.converse import converse
 from app.ai.nodes.emergency import emergency
 from app.ai.nodes.guardrails import guardrails
@@ -53,8 +60,12 @@ def _after_route(state: ChatState) -> str:
     if intent == "unclear":
         return "clarify"
     if intent == "question" and state.get("collection"):
-        return "retrieve"
+        return "analyze"
     return "off_topic"  # off_topic, or a question without a confident collection
+
+
+def _after_analyze(state: ChatState) -> str:
+    return "clarify_fact" if fact_to_ask(state) else "retrieve"
 
 
 def _after_retrieve(state: ChatState) -> str:
@@ -72,6 +83,8 @@ def build_graph() -> CompiledStateGraph:
     builder.add_node("converse", converse)
     builder.add_node("clarify", clarify)
     builder.add_node("off_topic", off_topic)
+    builder.add_node("analyze", analyze)
+    builder.add_node("clarify_fact", clarify_fact)
     builder.add_node("retrieve", retrieve)
     builder.add_node("not_covered", not_covered)
     builder.add_node("answer", answer)
@@ -81,7 +94,9 @@ def build_graph() -> CompiledStateGraph:
     builder.add_conditional_edges("guardrails", _after_guardrails, ["refuse", "emergency", "route"])
     builder.add_edge("refuse", END)
     builder.add_edge("emergency", END)
-    builder.add_conditional_edges("route", _after_route, ["converse", "clarify", "off_topic", "retrieve"])
+    builder.add_conditional_edges("route", _after_route, ["converse", "clarify", "off_topic", "analyze"])
+    builder.add_conditional_edges("analyze", _after_analyze, ["clarify_fact", "retrieve"])
+    builder.add_edge("clarify_fact", END)
     builder.add_edge("converse", "output_check")
     builder.add_edge("clarify", "output_check")
     builder.add_edge("off_topic", END)

@@ -31,7 +31,7 @@ async def ask(client: AsyncClient, question: str, language: str = "hy") -> dict:
 @pytest.mark.parametrize(
     ("question", "language", "flags", "expected"),
     [
-        pytest.param("Ինչպե՞ս օգնել երեխային քնել", "hy", [], False, id="normal-answer"),
+        pytest.param("Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "hy", [], False, id="normal-answer"),
         pytest.param("Երեխաս չի ուզում դպրոց գնալ", "hy", ["not_covered"], False, id="not-covered-alone"),
         pytest.param("My child is not breathing", "en", ["emergency"], True, id="emergency"),
         pytest.param("Բարև", "hy", [], False, id="greeting"),
@@ -55,7 +55,7 @@ async def test_needs_review_from_graph_flags(
 async def test_down_rating_sets_needs_review_even_without_flags(
     user_client: AsyncClient, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել երեխային քնել"))["assistantMessage"]["id"]
+    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"))["assistantMessage"]["id"]
     assert (await stored(session_maker, answer_id)).needs_review is False
     res = await user_client.post(f"/api/messages/{answer_id}/feedback", json={"rating": "down"})
     assert res.status_code == 200
@@ -75,7 +75,7 @@ async def test_up_rating_never_clears_a_flag(
 async def test_feedback_is_upserted_one_row_per_user(
     user_client: AsyncClient, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել երեխային քնել"))["assistantMessage"]["id"]
+    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"))["assistantMessage"]["id"]
     for rating in ("up", "down", "down", "up"):
         assert (
             await user_client.post(f"/api/messages/{answer_id}/feedback", json={"rating": rating})
@@ -86,7 +86,7 @@ async def test_feedback_is_upserted_one_row_per_user(
 async def test_deleting_the_conversation_deletes_its_feedback(
     user_client: AsyncClient, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    data = await ask(user_client, "Ինչպե՞ս օգնել երեխային քնել")
+    data = await ask(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել")
     await user_client.post(
         f"/api/messages/{data['assistantMessage']['id']}/feedback", json={"rating": "down"}
     )
@@ -100,7 +100,7 @@ async def test_deleting_the_conversation_deletes_its_feedback(
 async def test_feedback_only_by_the_conversation_owner(
     user_client: AsyncClient, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել երեխային քնել"))["assistantMessage"]["id"]
+    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"))["assistantMessage"]["id"]
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as other:
         await sign_up(other, email="mallory@example.com")
         res = await other.post(f"/api/messages/{answer_id}/feedback", json={"rating": "down"})
@@ -113,7 +113,7 @@ async def test_feedback_only_by_the_conversation_owner(
 async def test_feedback_only_on_assistant_messages(
     user_client: AsyncClient, session_maker: async_sessionmaker[AsyncSession]
 ) -> None:
-    question_id = (await ask(user_client, "Ինչպե՞ս օգնել երեխային քնել"))["userMessage"]["id"]
+    question_id = (await ask(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"))["userMessage"]["id"]
     res = await user_client.post(f"/api/messages/{question_id}/feedback", json={"rating": "up"})
     assert res.status_code == 400
     assert res.json() == {"detail": "not_an_answer"}
@@ -140,12 +140,12 @@ async def test_feedback_requires_sign_in(client: AsyncClient) -> None:
     ],
 )
 async def test_invalid_feedback_is_422(user_client: AsyncClient, body: dict) -> None:
-    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել երեխային քնել"))["assistantMessage"]["id"]
+    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"))["assistantMessage"]["id"]
     assert (await user_client.post(f"/api/messages/{answer_id}/feedback", json=body)).status_code == 422
 
 
 async def test_comment_of_500_chars_and_blank_comment(user_client: AsyncClient) -> None:
-    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել երեխային քնել"))["assistantMessage"]["id"]
+    answer_id = (await ask(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել"))["assistantMessage"]["id"]
     url = f"/api/messages/{answer_id}/feedback"
     res = await user_client.post(url, json={"rating": "down", "comment": "ա" * 500})
     assert res.status_code == 200
@@ -155,7 +155,7 @@ async def test_comment_of_500_chars_and_blank_comment(user_client: AsyncClient) 
 
 
 async def test_own_rating_is_returned_with_the_messages(user_client: AsyncClient) -> None:
-    data = await ask(user_client, "Ինչպե՞ս օգնել երեխային քնել")
+    data = await ask(user_client, "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել")
     await user_client.post(
         f"/api/messages/{data['assistantMessage']['id']}/feedback", json={"rating": "down"}
     )

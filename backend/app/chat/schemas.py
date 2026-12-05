@@ -30,6 +30,13 @@ class MessageOut(CamelModel):
     status: Literal["answered", "refused", "blocked"] | None = None
     citations: list[dict] | None = None
     referral: dict | None = None
+    # assistant only: what the assistant understood from the question (see docs/api-contract.md)
+    analysis: dict | None = None
+    # assistant only: how well the sources support the answer (computed in code)
+    confidence: Literal["high", "medium", "low", "none"] | None = None
+    # assistant only, when it asked for a missing fact: which one, and the chips to offer
+    asked_fact: Literal["child_age", "grade"] | None = None
+    quick_replies: list[str] | None = None
     # assistant only: the signed-in user's own rating of this answer
     feedback: Literal["up", "down"] | None = None
 

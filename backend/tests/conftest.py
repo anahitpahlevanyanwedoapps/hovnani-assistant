@@ -23,6 +23,18 @@ from app.main import app  # noqa: E402
 from app.models import Base  # noqa: E402
 
 
+@pytest.fixture(autouse=True)
+def no_aws_analysis(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Tests that switch ROUTER_PROVIDER to "llm" (to test the router) would also send the situation analysis
+    to Bedrock. Use the fake analysis there instead; a test can still monkeypatch `_llm_analyze` itself."""
+    from app.ai.nodes import analyze as analyze_node
+
+    async def fake_llm_analyze(question: str, history: list[dict], language: str):
+        return analyze_node.fake_analyze(question, history)
+
+    monkeypatch.setattr(analyze_node, "_llm_analyze", fake_llm_analyze)
+
+
 @pytest.fixture
 async def session_maker() -> AsyncIterator[async_sessionmaker[AsyncSession]]:
     """A fresh in-memory database per test. StaticPool = every session shares the one connection."""

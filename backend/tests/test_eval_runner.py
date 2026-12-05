@@ -13,7 +13,10 @@ run_eval = importlib.util.module_from_spec(_spec)
 sys.modules["run_eval"] = run_eval  # dataclasses look the module up there
 _spec.loader.exec_module(run_eval)
 
-KNOWN_EXPECTED = {"intent", "collection", "status", "guard", "sources", "must_not_contain", "flags"}
+KNOWN_EXPECTED = {
+    "intent", "collection", "status", "guard", "sources", "must_not_contain", "flags",
+    "asked_for_info", "analysis", "confidence",
+}  # fmt: skip
 ALLOWED = {
     "intent": {"question", "small_talk", "about", "unclear", "off_topic"},
     "collection": {"parenting", "school", "none"},
@@ -93,6 +96,9 @@ def test_unchecked_fields_are_none() -> None:
         "citation_ok",
         "forbidden_absent",
         "flags_ok",
+        "analysis_ok",
+        "ask_ok",
+        "confidence_ok",
     }
 
 
@@ -134,6 +140,71 @@ def test_forbidden_patterns_and_flags() -> None:
     )  # case-insensitive
     assert run_eval.score(case(flags=["retrieval_weak"]), FINAL)["flags_ok"] is True
     assert run_eval.score(case(flags=["emergency"]), FINAL)["flags_ok"] is False
+
+
+ASKED = {
+    **FINAL,
+    "passages": [],
+    "citations": [],
+    "asked_fact": "child_age",
+    "analysis": {
+        "child_age": None,
+        "age_group": None,
+        "topic": "քուն",
+        "search_query": "քուն",
+        "already_tried": [],
+    },
+}
+
+
+def test_ask_ok_and_sources_not_applied_when_asking_was_not_specified() -> None:
+    assert run_eval.score(case(asked_for_info=True), ASKED)["ask_ok"] is True
+    assert run_eval.score(case(asked_for_info=False), ASKED)["ask_ok"] is False
+    assert run_eval.score(case(asked_for_info=True), FINAL)["ask_ok"] is False
+    sources = [{"title": "Երեխայի քնի ուղեցույց"}]
+    # asked although the case doesn't say: nothing to retrieve yet, the source checks don't apply
+    unspecified = run_eval.score(case(sources=sources), ASKED)
+    assert unspecified["retrieval_hit"] is None and unspecified["citation_ok"] is None
+    # the case says it must not ask: the missing sources count as failures too
+    must_answer = run_eval.score(case(sources=sources, asked_for_info=False), ASKED)
+    assert must_answer["retrieval_hit"] is False
+
+
+def test_analysis_matching() -> None:
+    analysis = {
+        "child_age": 3.0,
+        "age_group": "preschool",
+        "grade": None,
+        "topic": "զայրույթի պոռթկումներ",
+        "search_query": "3 տարեկան պոռթկում",
+        "already_tried": ["5 րոպե առաջ զգուշացնել"],
+    }
+    final = {**FINAL, "analysis": analysis}
+    assert run_eval.analysis_matches({"child_age": 3, "age_group": "preschool"}, analysis)
+    assert run_eval.analysis_matches({"child_age": 3.4, "already_tried": "զգուշաց"}, analysis)
+    assert not run_eval.analysis_matches({"child_age": 5}, analysis)
+    assert not run_eval.analysis_matches({"child_age": None}, analysis)
+    assert run_eval.analysis_matches({"age_group": ["toddler", "preschool"], "topic": "պոռթկ"}, analysis)
+    assert not run_eval.analysis_matches({"grade": 4}, analysis)
+    assert not run_eval.analysis_matches({"already_tried": "լոգանք"}, analysis)
+    assert not run_eval.analysis_matches({"child_age": 3}, None)
+    assert run_eval.score(case(analysis={"age_group": "preschool"}), final)["analysis_ok"] is True
+
+
+def test_confidence_is_matched_literally() -> None:
+    cited = {
+        **FINAL,
+        "passages": [
+            {"id": "a", "source_title": "S", "score": 0.82},
+            {"id": "b", "source_title": "S", "score": 0.74},
+        ],
+        "citations": [{"id": "a", "sourceTitle": "S"}, {"id": "b", "sourceTitle": "S"}],
+        "review_flags": [],
+    }
+    assert run_eval.score(case(confidence=["high", "medium"]), cited)["confidence_ok"] is True
+    assert run_eval.score(case(confidence="none"), cited)["confidence_ok"] is False
+    assert run_eval.score(case(confidence=None), ASKED)["confidence_ok"] is True  # YAML null
+    assert run_eval.score(case(confidence="none"), ASKED)["confidence_ok"] is False
 
 
 # ---------- running and totals ----------

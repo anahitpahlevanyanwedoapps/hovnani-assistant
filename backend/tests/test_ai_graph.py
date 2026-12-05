@@ -19,13 +19,13 @@ async def run_nodes(state: dict) -> tuple[list[str], dict]:
 
 
 async def test_normal_question_is_answered() -> None:
-    visited, final = await run_nodes({"question": "Ինչպե՞ս օգնել երեխային քնել", "language": "hy"})
+    visited, final = await run_nodes({"question": "Ինչպե՞ս օգնել 2 տարեկան երեխային քնել", "language": "hy"})
     assert final["status"] == "answered"
     assert final["answer"].strip()
     assert final["collection"] == "parenting"  # fake router: "քնել" is a parenting keyword
     # fake KB passages [1] [2], cited by the fake LLM answer
     assert [c["id"] for c in final["citations"]] == ["fake-parenting-sleep-1", "fake-parenting-sleep-2"]
-    assert visited == ["guardrails", "route", "retrieve", "answer", "output_check"]
+    assert visited == ["guardrails", "route", "analyze", "retrieve", "answer", "output_check"]
 
 
 @pytest.mark.parametrize("question", ["", "   ", "ա" * 2001])
@@ -57,7 +57,7 @@ async def test_refusal_follows_language() -> None:
 async def test_streams_tokens_from_answer_node() -> None:
     tokens: list[str] = []
     async for message, metadata in graph.astream(
-        {"question": "How do I help my child sleep?", "language": "en"}, stream_mode="messages"
+        {"question": "How do I help my 2-year-old sleep?", "language": "en"}, stream_mode="messages"
     ):
         if metadata.get("langgraph_node") == "answer" and message.text:
             tokens.append(message.text)
@@ -91,6 +91,8 @@ def test_graph_has_expected_nodes() -> None:
     assert names == {
         "guardrails",
         "route",
+        "analyze",
+        "clarify_fact",
         "retrieve",
         "answer",
         "output_check",

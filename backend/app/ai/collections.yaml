@@ -10,6 +10,8 @@
 #   examples         5 short example questions (Armenian), shown to the router
 #   answer_rules     extra lines appended to the answer system prompt for this collection
 #   specialist_kind  who to suggest when the sources don't cover a question: family | medical | priest | null
+#   required_facts   facts the assistant asks for ONCE when missing and the answer depends on them:
+#                    child_age (an age group also counts) | grade (a child's age also counts). See app/ai/facts.py
 #   enabled          false = hidden from the router (and never searched)
 
 collections:
@@ -30,6 +32,7 @@ collections:
       - Never diagnose a condition and never give medication names with doses.
       - Be practical and age-specific; if the child's age matters and is unknown, say how the advice differs by age.
     specialist_kind: family
+    required_facts: [child_age]
     enabled: true
 
   - slug: school
@@ -47,4 +50,5 @@ collections:
     answer_rules:
       - Suggest working together with the teacher or school psychologist when a problem lasts.
     specialist_kind: family
+    required_facts: [grade]
     enabled: true

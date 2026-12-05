@@ -95,7 +95,37 @@
     "refusal": "I couldn't find information on this topic in my sources.",
     "errorSend": "The message wasn't sent.",
     "errorLoad": "Couldn't load the conversation.",
-    "longConversation": "This conversation is getting long, and earlier messages may not be taken into account. For a new topic, start a new chat."
+    "longConversation": "This conversation is getting long, and earlier messages may not be taken into account. For a new topic, start a new chat.",
+    "confidence": {
+      "sources_one": "Based on {{count}} source",
+      "sources_other": "Based on {{count}} sources",
+      "low": "Weak match — may be incomplete",
+      "none": "Not in my sources"
+    },
+    "quickReplies": {
+      "age": "Your child's age (years):",
+      "grade": "Grade:"
+    },
+    "understood": {
+      "title": "I understood",
+      "age": "Age",
+      "ageYears_one": "{{count}} year",
+      "ageYears_other": "{{count}} years",
+      "ageMonths_one": "{{count}} month",
+      "ageMonths_other": "{{count}} months",
+      "ageGroup": "Age group",
+      "groups": {
+        "baby": "Baby (0–1)",
+        "toddler": "Toddler (1–3)",
+        "preschool": "Preschooler (3–6)",
+        "school": "School age (6–12)",
+        "teen": "Teenager (12–18)"
+      },
+      "grade": "Grade",
+      "topic": "Topic",
+      "context": "Situation",
+      "alreadyTried": "Already tried"
+    }
   },
   "feedback": {
     "helpful": "Helpful",
@@ -142,6 +172,9 @@
       "emergency_check_error": "Emergency check error",
       "router_fallback": "Router fallback",
       "router_low_confidence": "Low router confidence",
+      "analysis_error": "Analysis error",
+      "high_urgency": "Urgent situation",
+      "asked_for_info": "Asked for info",
       "retrieval_error": "Knowledge Base error",
       "retrieval_weak": "Weak sources",
       "retrieval_query_truncated": "Long question trimmed",
@@ -159,6 +192,9 @@
       "emergency_check_error": "The emergency check failed; the question was treated as not an emergency.",
       "router_fallback": "The LLM router failed; keyword routing was used instead.",
       "router_low_confidence": "The router was unsure about the intent or collection.",
+      "analysis_error": "The situation analysis failed; the question was answered without it.",
+      "high_urgency": "The analysis rated the situation as urgent (not an emergency); a specialist was suggested.",
+      "asked_for_info": "The assistant asked once for the child's age or grade instead of answering (informational).",
       "retrieval_error": "The Knowledge Base search failed; the user was told the sources do not cover it.",
       "retrieval_weak": "Sources were found, but even the best one is only a weak match.",
       "retrieval_query_truncated": "The question was too long for the Knowledge Base search; only its end was searched (informational).",

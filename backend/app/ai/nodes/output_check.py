@@ -11,6 +11,7 @@
    - sources: passages were used but nothing was cited
 An existing referral (from route / answer) is only replaced when the guardrail blocked.
 Review flags: output_blocked, output_guardrail_error, language_mismatch, no_citations.
+Sets `confidence` (app/ai/confidence.py) after these checks.
 
 TODO: one retry asking for the right language when the language check fails.
 TODO: when chat streaming (SSE) is added, this check must run on the FULL answer before it is saved
@@ -19,6 +20,7 @@ TODO: when chat streaming (SSE) is added, this check must run on the FULL answer
 
 import logging
 
+from app.ai.confidence import compute_confidence
 from app.ai.nodes.guardrails import apply_guardrail
 from app.ai.state import ChatState
 
@@ -52,6 +54,7 @@ async def output_check(state: ChatState) -> ChatState:
             "status": "refused",
             "citations": [],
             "review_flags": ["output_blocked"],
+            "confidence": "none",
         }
         if check.reason == "denied_topic":
             blocked["referral"] = {"kind": "medical", "urgent": False}
@@ -71,6 +74,8 @@ async def output_check(state: ChatState) -> ChatState:
         flags.append("no_citations")
     if flags:
         update["review_flags"] = flags
+    all_flags = [*(state.get("review_flags") or []), *flags]
+    update["confidence"] = compute_confidence({**state, **update, "review_flags": all_flags})
     return update
 
 
