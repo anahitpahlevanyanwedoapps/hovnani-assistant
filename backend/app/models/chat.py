@@ -2,7 +2,7 @@ import uuid
 from datetime import UTC, datetime
 
 from fastapi_users_db_sqlalchemy.generics import GUID, TIMESTAMPAware
-from sqlalchemy import JSON, Boolean, ForeignKey, String, Text, false
+from sqlalchemy import JSON, Boolean, ForeignKey, Integer, String, Text, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base
@@ -28,6 +28,12 @@ class Conversation(Base):
     updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMPAware(timezone=True), nullable=False, default=_now, index=True
     )
+
+    # Running summary of the OLDEST messages, the ones that no longer fit in the history window the AI graph
+    # gets (app/chat/summaries.py). summary_count = how many of the oldest messages it covers. Never shown
+    # to the user; deleted with the conversation.
+    summary: Mapped[str | None] = mapped_column(Text)
+    summary_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
     messages: Mapped[list["Message"]] = relationship(
         back_populates="conversation", cascade="all, delete-orphan", passive_deletes=True

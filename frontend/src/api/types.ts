@@ -141,6 +141,7 @@ export const REVIEW_FLAGS = [
   'rerank_error',
   'rerank_dropped_all',
   'no_citations',
+  'answer_truncated',
   'language_mismatch',
   'output_blocked',
   'output_guardrail_error',

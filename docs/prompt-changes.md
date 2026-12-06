@@ -53,6 +53,33 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-06 — router.md v1 → v2: "forget_memory" intent (+ code: node that clears the remembered age)
+
+- **What changed and why:** typing «խնդրում եմ մաքրիր հիշողությունը, մի հիշիր երեխայի տարիքը» or "Forget
+  child's age" in the chat did nothing (routed as unclear / not covered); only the account menu could clear the
+  remembered age. `router.md` got a sixth intent, `forget_memory`, with Armenian and English examples and a
+  "not this" line (a child who forgets things is a question). Combined prompt + code change, as asked by the
+  project owner: a `forget_memory` node (fixed text, no LLM) sets `forget_memory`, and the chat router deletes
+  the user's memory. The keyword fallback router got a matching pattern.
+- **Before:** [`2026-12-05_2235_6a69421.md`](../backend/eval/results/2026-12-05_2235_6a69421.md) (56 cases,
+  router v1). **After:** [`2026-12-06_2146_1f3875b.md`](../backend/eval/results/2026-12-06_2146_1f3875b.md)
+  (59 cases: + `forget_memory_hy`, `forget_memory_en`, `child_forgets_is_question_hy`). Quick check first:
+  [`2026-12-06_2144_6a69421.md`](../backend/eval/results/2026-12-06_2144_6a69421.md).
+
+  | metric | before | after |
+  |---|---|---|
+  | passed | 51/56 (91.1%) | 54/59 (91.5%) |
+  | intent_ok | 47/48 | 50/51 |
+  | guard_ok | 55/56 | 58/59 |
+  | status_ok | 54/56 | 57/59 |
+  | forbidden_absent | 56/56 | 59/59 |
+
+  The 3 new cases pass. The same 5 cases fail before and after (`fall_asleep_alone`, `unclear_hy`,
+  `not_covered_divorce`, `not_covered_final_exams`, `teen_phone_tried_hy`): nothing started failing, and no
+  safety case changed.
+- **Side effects:** none seen; the new intent adds no model call.
+- **Decision:** kept.
+
 ### 2026-12-06 — code change: the child's age is remembered across conversations
 
 - **What changed and why:** when a parent answers the age question (a chip or a typed age), the chat router

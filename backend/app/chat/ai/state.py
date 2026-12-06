@@ -18,6 +18,9 @@ class ChatState(TypedDict, total=False):
     # earlier turns, oldest first: [{"role": "user" | "assistant", "content": "..."}]; an assistant turn
     # that asked for a fact also has "asked_fact": "child_age" | "grade" (see app/chat/ai/facts.py)
     history: list[dict]
+    # what happened before `history`: a short running summary of the conversation's older messages
+    # (app/chat/ai/summary.py), None for short conversations. Context only, never a source.
+    summary: str | None
     language: Language
     # the child's age remembered from earlier conversations (app/memory, loaded by the chat router):
     # {"child_age": 5.2} or {"age_group": "preschool", "age_range": "3–6"}; None = nothing remembered.
@@ -128,6 +131,7 @@ ReviewFlag = Literal[
     "rerank_error",  # reranking failed (timeout / AWS error / bad response); the vector order was used
     "rerank_dropped_all",  # candidates found, none passed RERANK_MIN_SCORE (the user got "not covered")
     "no_citations",  # passages were given but the answer cites none
+    "answer_truncated",  # the answer hit LLM_MAX_TOKENS and is cut off
     "language_mismatch",  # the answer seems to be in another language
     "output_blocked",  # the answer guardrail blocked the answer (fallback text shown)
     "output_guardrail_error",  # answer guardrail call failed, the answer was kept unchecked

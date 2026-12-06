@@ -31,6 +31,15 @@ class Settings(BaseSettings):
     llm_provider: Literal["fake", "bedrock"] = "fake"
     # Used as-is: a model id or a cross-region inference profile id (e.g. "eu.…" / "us.…")
     bedrock_model_id: str = ""
+    # Room kept for one reply of the chat model (answer, converse, clarify). The longest real answer so far
+    # was ~880 tokens (Armenian takes ~0.67 tokens per character), so 2000 never cuts a normal answer but
+    # stops a runaway one. A reply that hits it is flagged "answer_truncated".
+    llm_max_tokens: int = Field(default=2000, ge=256, le=8192)
+    # Input budget of one answer call (estimated tokens, app/chat/ai/budget.py), NOT counting the reply room
+    # above: system prompt + source passages + question come first, conversation history gets what is left
+    # (newest messages first). 12000 keeps the 5 passages (~6000 for long Armenian chunks), a 2000-character
+    # question (~1600) and still ~4000 tokens of history in the worst case.
+    llm_context_budget: int = Field(default=12000, ge=2000, le=150000)
     # Used by every AWS call (model, guardrail, emergency check). Credentials: default AWS chain only.
     aws_region: str = ""
 

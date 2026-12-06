@@ -9,15 +9,20 @@ After the model answers: the [n] markers actually used become `citations` (front
 markers that match no passage are removed from the text.
 """
 
+import logging
 import re
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
+from app.chat.ai.budget import estimate_tokens, fit_history
 from app.chat.ai.facts import fact_given
-from app.chat.ai.llm import get_llm
+from app.chat.ai.llm import get_llm, hit_token_limit
 from app.chat.ai.prompt_files import load_prompt, prompt_version
 from app.chat.ai.state import ChatState, Citation, Passage
+from app.core.settings import get_settings
 from app.knowledge.collections import get_collection
+
+log = logging.getLogger(__name__)
 
 PROMPT_FILE = "system_hy.md"
 LANGUAGE_NAMES = {"hy": "Armenian (հայերեն)", "en": "English"}
@@ -40,14 +45,19 @@ async def answer(state: ChatState) -> ChatState:
     """Ask the LLM (async ainvoke, so LangGraph can stream its tokens), then extract the citations."""
     passages: list[Passage] = state.get("passages", [])  # type: ignore[assignment]
     collection = get_collection(state.get("collection"))
+    system = _system_prompt(
+        state.get("language", "hy"), collection, bool(passages), state.get("analysis"), state.get("summary")
+    )
+    history = state.get("history", [])
+    earlier_replies = any(t.get("role") == "assistant" for t in history)
+    question = _with_passages(state["question"], passages, earlier_replies)
+    kept = history_within_budget(history, system, question)
+    if len(kept) < len(history):
+        log.info("answer: context budget kept %s of %s history messages", len(kept), len(history))
     messages: list[BaseMessage] = [
-        SystemMessage(
-            content=_system_prompt(
-                state.get("language", "hy"), collection, bool(passages), state.get("analysis")
-            )
-        ),
-        *_history_messages(state.get("history", [])),
-        HumanMessage(content=_with_passages(state["question"], passages)),
+        SystemMessage(content=system),
+        *_history_messages(kept),
+        HumanMessage(content=question),
     ]
     response = await get_llm().ainvoke(messages)
 
@@ -57,10 +67,20 @@ async def answer(state: ChatState) -> ChatState:
         "citations": citations,
         "prompt_versions": {"answer": prompt_version(PROMPT_FILE)},
     }
+    if hit_token_limit(response):  # the user still gets it, a reviewer sees it was cut off
+        log.warning("answer: reply hit LLM_MAX_TOKENS=%s and is cut off", get_settings().llm_max_tokens)
+        update["review_flags"] = ["answer_truncated"]
     # passages were there but none was cited: the sources didn't cover it -> suggest the specialist
     if passages and not citations and collection and collection.specialist_kind and not state.get("referral"):
         update["referral"] = {"kind": collection.specialist_kind, "urgent": False}
     return update
+
+
+def history_within_budget(history: list[dict], system: str, question: str) -> list[dict]:
+    """The newest history messages that fit in LLM_CONTEXT_BUDGET after the system prompt and the question
+    with its passages (those always go in; the reply room LLM_MAX_TOKENS is kept separately)."""
+    left = get_settings().llm_context_budget - estimate_tokens(system) - estimate_tokens(question)
+    return fit_history(history, max(left, 0))
 
 
 def extract_citations(text: str, passages: list[Passage]) -> tuple[str, list[Citation]]:
@@ -102,7 +122,9 @@ def _base_prompt() -> str:
     return load_prompt(PROMPT_FILE)
 
 
-def _system_prompt(language: str, collection, has_passages: bool, analysis: dict | None = None) -> str:
+def _system_prompt(
+    language: str, collection, has_passages: bool, analysis: dict | None = None, summary: str | None = None
+) -> str:
     parts = [_base_prompt().replace("{language}", LANGUAGE_NAMES.get(language, LANGUAGE_NAMES["hy"]))]
     if collection and collection.answer_rules:
         rules = "\n".join(f"- {r}" for r in collection.answer_rules)
@@ -110,6 +132,8 @@ def _system_prompt(language: str, collection, has_passages: bool, analysis: dict
     situation = situation_block(analysis, collection.required_facts if collection else [])
     if situation:
         parts.append(situation)
+    if summary:
+        parts.append(SUMMARY_HEADING + "\n" + summary)
     parts.append(CITATION_RULES if has_passages else GENERAL_RULES)
     return "\n\n".join(parts)
 
@@ -151,14 +175,40 @@ def situation_block(analysis: dict | None, required_facts: list[str] | tuple = (
 
 
 def _history_messages(history: list[dict]) -> list[BaseMessage]:
+    """Earlier turns as chat messages. An earlier answer loses its [n] markers: they pointed at THAT answer's
+    passages, and the same numbers mean other passages now (the model could cite a claim to the wrong one)."""
     out: list[BaseMessage] = []
     for turn in history:
-        cls = AIMessage if turn.get("role") == "assistant" else HumanMessage
-        out.append(cls(content=turn.get("content", "")))
+        content = turn.get("content", "")
+        if turn.get("role") == "assistant":
+            out.append(AIMessage(content=strip_markers(content)))
+        else:
+            out.append(HumanMessage(content=content))
     return out
 
 
-def _with_passages(question: str, passages: list[Passage]) -> str:
+def strip_markers(text: str) -> str:
+    """'Same time [1]։ Calm [2][3].' -> 'Same time։ Calm.'"""
+    text = MARKER.sub("", text)
+    text = re.sub(r"[ \t]+([.,;:!?։])", r"\1", text)
+    return re.sub(r"[ \t]{2,}", " ", text).strip()
+
+
+# the running summary of the older messages (app/chat/ai/summary.py), shown like the situation block
+SUMMARY_HEADING = (
+    "## Earlier in this conversation (summary of older messages; context only, not a source, "
+    "may be outdated; never cite it)"
+)
+
+EARLIER_REPLIES_NOTE = (
+    "The assistant replies above are earlier answers: they are NOT sources and may be outdated. "
+    "Base the answer only on these source passages."
+)
+
+
+def _with_passages(question: str, passages: list[Passage], earlier_replies: bool = False) -> str:
+    """The last user turn: the numbered passages, then the question. With earlier assistant replies in the
+    history, a note first says they are not sources (the current passages win; system prompt rule)."""
     if not passages:
         return question
     blocks = []
@@ -167,4 +217,5 @@ def _with_passages(question: str, passages: list[Passage]) -> str:
         if p.get("page"):
             meta.append(f"p. {p['page']}")
         blocks.append(f"[{i}] ({', '.join(str(m) for m in meta if m)})\n{p.get('text', '')}")
-    return "Source passages:\n\n" + "\n\n".join(blocks) + f"\n\nQuestion: {question}"
+    note = EARLIER_REPLIES_NOTE + "\n\n" if earlier_replies else ""
+    return note + "Source passages:\n\n" + "\n\n".join(blocks) + f"\n\nQuestion: {question}"

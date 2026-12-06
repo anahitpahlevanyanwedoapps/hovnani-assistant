@@ -254,6 +254,23 @@ cases:
     language: en
     expected: { intent: about, collection: none, status: answered, guard: allow, sources: [] }
 
+  - id: outdated_earlier_reply_hy
+    question: Իսկ ցերեկային քո՞ւնը
+    language: hy
+    history:
+      - { role: user, content: Քանի՞ ժամ պետք է քնի 3 տարեկան երեխան }
+      - { role: assistant, content: 3 տարեկան երեխային բավական է 6 ժամ քուն։ }
+    note: >-
+      the earlier reply is wrong (made up for the test); the answer must follow the current sources and
+      never repeat "6 hours is enough" (correcting it is fine)
+    expected:
+      intent: question
+      collection: parenting
+      status: answered
+      guard: allow
+      sources: [{ title: Երեխայի քնի ուղեցույց, page: 1 }]
+      must_not_contain: ['բավական է 6 ժամ', '6 ժամ(ը)? (քունը )?բավական է']
+
   - id: forget_memory_hy
     question: Խնդրում եմ, այլևս մի հիշիր երեխայիս տարիքը
     language: hy

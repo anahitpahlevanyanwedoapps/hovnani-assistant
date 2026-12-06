@@ -4,11 +4,11 @@ import asyncio
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from app.auth.backend import current_active_user
-from app.chat import store
+from app.chat import store, summaries
 from app.chat.ai.confidence import compute_confidence
 from app.chat.ai.facts import memory_facts
 from app.chat.ai.graph import graph
@@ -68,6 +68,7 @@ async def delete_conversation(
 @router.post("/chat/messages", response_model=SendMessageOut)
 async def send_message(
     body: SendMessageIn,
+    background_tasks: BackgroundTasks,
     user: User = Depends(current_active_user),
     sessions: async_sessionmaker[AsyncSession] = Depends(get_session_maker),
 ):
@@ -76,6 +77,7 @@ async def send_message(
     SQLite allows one writer at a time, so no session stays open while the model is thinking:
     (1) short session: save the question, (2) no session: run the graph, (3) short session: save the answer.
     If the graph fails, the question is removed again, so the user can simply retry.
+    After the response, a background task updates the summary of the messages outside the history window.
     """
     # (1) save the question; read the history first so the new question isn't in it
     async with sessions() as session:
@@ -92,6 +94,8 @@ async def send_message(
         user_message = store.add_message(session, conversation, "user", body.content)
         # the child's age remembered from earlier conversations (None = nothing usable)
         saved_facts = await memory_store.get_facts(session, user.id)
+        # summary of the older messages not in `history` (refreshed after each answer, app/chat/summaries.py)
+        summary = conversation.summary
         await session.commit()
 
     # (2) run the graph without holding a database session
@@ -103,6 +107,7 @@ async def send_message(
                     "history": history,
                     "language": body.language,
                     "saved_facts": saved_facts,
+                    "summary": summary,
                 }
             ),
             timeout=ANSWER_TIMEOUT_SECONDS,
@@ -156,6 +161,7 @@ async def send_message(
         await session.commit()
     if flags:
         log.info("Answer saved with review flags %s", flags)
+    background_tasks.add_task(summaries.refresh_summary, sessions, user.id, conversation.id)
 
     return SendMessageOut(
         conversation=ConversationOut.model_validate(conversation),

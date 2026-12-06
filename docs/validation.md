@@ -27,6 +27,28 @@ question ─▶ API schema + auth ─▶ guardrails: length → emergency check 
 
 Logs record decisions, reasons and filter names, **never the user's text**.
 
+### Context budget
+
+One answer call has a fixed size. `LLM_MAX_TOKENS` (default 2000) keeps room for the reply; an answer that hits it
+is flagged `answer_truncated`. `LLM_CONTEXT_BUDGET` (default 12000 estimated tokens) caps the input: the system
+prompt, the source passages and the question always go in, and the conversation history gets what is left,
+newest messages first, whole messages only (`app/chat/ai/budget.py`). The analysis sees at most ~4000 tokens of
+history. Tokens are estimated from the text (0.8 per Armenian letter, 0.3 per other character), which is above
+the real Bedrock count (a measured answer: ~0.77 per Armenian letter).
+
+**Current sources win over earlier replies.** Earlier assistant answers are history, not sources: the answer
+prompt (`system_hy.md` v3, "Earlier conversation") says they may be outdated, that every fact must come from the
+current passages, and that a disagreeing earlier reply is corrected. In code, earlier answers lose their `[n]`
+markers (those numbers pointed at that answer's passages, not today's), and when the history has assistant
+replies, the last user turn starts with a note that they are not sources. Eval case: `outdated_earlier_reply_hy`.
+
+**Summary of older messages.** The graph gets the last 10 messages as history. Everything older is covered by
+a running summary on the conversation (`conversation.summary`, `summary_count` = how many of the oldest messages
+it covers). After each answer a background task (`app/chat/summaries.py`) adds the messages that just left the
+window, with a small model and the prompt `summarize.md` (facts about the child and situation, topics asked; no
+names, places or diagnoses, and not the assistant's advice). The user never waits for it, and a failure keeps the
+old summary. `analyze` and `answer` see it as context, marked "not a source, may be outdated; never cite it".
+
 ## 2. Output checks
 
 Every LLM-written reply (`answer`, `converse`, `clarify`) goes through `output_check` (`app/chat/ai/nodes/output_check.py`).
@@ -86,6 +108,7 @@ user sees. They are saved with the assistant message and shown **only to admins*
 | `rerank_error` | reranking failed (timeout, throttling, AccessDenied, validation error, wrong result count); the vector order was used |
 | `rerank_dropped_all` | the Knowledge Base found candidates, but the reranker scored all of them below `RERANK_MIN_SCORE`; the user got "not covered" |
 | `no_citations` | passages were given but the answer cites none |
+| `answer_truncated` | the answer hit `LLM_MAX_TOKENS` (default 2000) and is cut off |
 | `language_mismatch` | the answer seems to be in another language |
 | `output_blocked` | the answer guardrail blocked the answer; the fallback text was shown |
 | `output_guardrail_error` | the answer guardrail failed; the answer was shown unchecked |

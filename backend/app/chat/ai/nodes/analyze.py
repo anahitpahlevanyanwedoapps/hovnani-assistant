@@ -24,6 +24,7 @@ from typing import Any, Literal
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+from app.chat.ai.budget import fit_history
 from app.chat.ai.facts import age_group_for, apply_fact_reply, apply_saved_facts, find_age, find_grade
 from app.chat.ai.prompt_files import load_prompt, prompt_version
 from app.chat.ai.state import ChatState
@@ -34,7 +35,9 @@ log = logging.getLogger(__name__)
 
 PROMPT_FILE = "analyze.md"
 ANALYZE_TIMEOUT_SECONDS = 5
-CONTEXT_MESSAGES = 10  # the whole history the router passes (facts given earlier count)
+CONTEXT_MESSAGES = 12  # the whole history the router passes (10) + the summary + a fact reply
+# estimated tokens of history the analysis sees (newest first, app/chat/ai/budget.py); its output is small
+ANALYZE_HISTORY_TOKENS = 4000
 MAX_TEXT = 120  # chars per short text field
 MAX_ITEMS = 5
 
@@ -118,6 +121,8 @@ async def analyze(state: ChatState) -> ChatState:
     fact_reply = state.get("fact_reply")
     if fact_reply:  # the model sees the parent's reply ("1–3") as the last turn, so the query can use it
         history.append({"role": "user", "content": fact_reply["text"]})
+    if state.get("summary"):  # what came before the history, as the first line ("summary: ...")
+        history.insert(0, {"role": "summary", "content": state["summary"]})
     flags: list[str] = []
     try:
         result = await analyze_situation(question, history, state.get("language", "hy"))
@@ -210,7 +215,8 @@ def _analyzer() -> Any:
 
 async def _llm_analyze(question: str, history: list[dict], language: str) -> SituationAnalysis:
     context = "\n".join(
-        f"{m.get('role', 'user')}: {m.get('content', '')}" for m in history[-CONTEXT_MESSAGES:]
+        f"{m.get('role', 'user')}: {m.get('content', '')}"
+        for m in fit_history(history[-CONTEXT_MESSAGES:], ANALYZE_HISTORY_TOKENS)
     )
     text = (
         f"UI language: {language}\n\n"

@@ -3,7 +3,7 @@
 import uuid
 from datetime import UTC, datetime, timedelta
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Conversation, Message, MessageFeedback
@@ -111,3 +111,23 @@ async def delete_conversation(session: AsyncSession, conversation: Conversation)
     await session.execute(delete(MessageFeedback).where(MessageFeedback.message_id.in_(message_ids)))
     await session.execute(delete(Message).where(Message.conversation_id == conversation.id))
     await session.delete(conversation)
+
+
+async def count_messages(session: AsyncSession, conversation_id: uuid.UUID) -> int:
+    return await session.scalar(
+        select(func.count()).select_from(Message).where(Message.conversation_id == conversation_id)
+    )
+
+
+async def oldest_messages(
+    session: AsyncSession, conversation_id: uuid.UUID, start: int, end: int
+) -> list[dict]:
+    """Messages start..end-1 counted from the oldest, as {"role", "content"} (for the summary)."""
+    rows = await session.scalars(
+        select(Message)
+        .where(Message.conversation_id == conversation_id)
+        .order_by(Message.created_at, Message.role.desc())  # same order as list_messages
+        .offset(start)
+        .limit(max(end - start, 0))
+    )
+    return [{"role": m.role, "content": m.content} for m in rows]

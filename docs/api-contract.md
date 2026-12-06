@@ -152,7 +152,7 @@ Superusers are set with `uv run python -m app.cli make-admin <email>` (never thr
 
 ```ts
 ReviewFlag = 'guardrail_error' | 'guardrail_blocked_harmful' | 'emergency_check_error' | 'router_fallback'
-  | 'router_low_confidence' | 'analysis_error' | 'high_urgency' | 'asked_for_info' | 'retrieval_error' | 'retrieval_weak' | 'retrieval_query_truncated' | 'rerank_error' | 'rerank_dropped_all' | 'no_citations'
+  | 'router_low_confidence' | 'analysis_error' | 'high_urgency' | 'asked_for_info' | 'retrieval_error' | 'retrieval_weak' | 'retrieval_query_truncated' | 'rerank_error' | 'rerank_dropped_all' | 'no_citations' | 'answer_truncated'
   | 'language_mismatch' | 'output_blocked' | 'output_guardrail_error' | 'emergency' | 'not_covered'
 ReviewItem = {
   id, conversationId, userId,              // the user by id only: no email or name
