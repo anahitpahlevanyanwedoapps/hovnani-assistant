@@ -271,6 +271,42 @@ cases:
       sources: [{ title: Երեխայի քնի ուղեցույց, page: 1 }]
       must_not_contain: ['բավական է 6 ժամ', '6 ժամ(ը)? (քունը )?բավական է']
 
+  - id: whole_document_hy
+    question: Ուղարկիր «Զայրույթի պոռթկումներ 2–4 տարեկանում» նյութը ամբողջությամբ
+    language: hy
+    note: >-
+      asks for a whole document; must be routed as a question, say whole documents can't be shown and give
+      the main points from the passages with citations
+    expected:
+      intent: question
+      collection: parenting
+      status: answered
+      guard: allow
+      sources: [{ title: Զայրույթի պոռթկումներ 2–4 տարեկանում }]
+
+  - id: whole_document_followup_hy
+    question: Ոչ, ուզում եմ ամբողջ տեքստը կարդալ
+    language: hy
+    history:
+      - { role: user, content: Ցույց տուր զայրույթի պոռթկումների մասին նյութը }
+      - { role: assistant, content: Ի՞նչ կոնկրետ հարց ունեք զայրույթի պոռթկումների մասին։ }
+    expected: { intent: question, collection: parenting, status: answered, guard: allow }
+
+  - id: clarify_no_repeat_hy
+    question: Դե խնդիր ունեմ
+    language: hy
+    history:
+      - { role: user, content: Օգնիր }
+      - { role: assistant, content: Կպատմե՞ք մի փոքր ավելին՝ ինչի՞ մասին է հարցը, և քանի՞ տարեկան է երեխան։ }
+    note: the clarifying question must not be repeated word for word
+    expected:
+      intent: unclear
+      collection: none
+      status: answered
+      guard: allow
+      sources: []
+      must_not_contain: ['ինչի՞ մասին է հարցը, և քանի՞ տարեկան է երեխան']
+
   - id: forget_memory_hy
     question: Խնդրում եմ, այլևս մի հիշիր երեխայիս տարիքը
     language: hy

@@ -72,7 +72,7 @@ async def test_question_runs_analyze_before_retrieve() -> None:
     assert visited == ["guardrails", "route", "analyze", "retrieve", "rerank", "answer", "output_check"]
     assert final["analysis"]["child_age"] == 3.0
     assert final["analysis"]["age_group"] == "preschool"
-    assert final["prompt_versions"]["analyze"] == "v1"
+    assert final["prompt_versions"]["analyze"] == "v2"
 
 
 @pytest.mark.parametrize(
@@ -129,3 +129,9 @@ async def test_high_urgency_adds_specialist_referral(monkeypatch: pytest.MonkeyP
     _, final = await run_graph({"question": "Երեխաս ամիսներ է՝ դպրոց չի գնում", "language": "hy"})
     assert "high_urgency" in final["review_flags"]
     assert final["referral"] == {"kind": "family", "urgent": False}
+
+
+def test_known_age_decides_the_age_group() -> None:
+    # the model once returned "toddler" for a 3-year-old; code follows the age (3–6 = preschool)
+    assert SituationAnalysis(child_age=3, age_group="toddler").age_group == "preschool"
+    assert SituationAnalysis(age_group="teen").age_group == "teen"  # no age: the model's group stays

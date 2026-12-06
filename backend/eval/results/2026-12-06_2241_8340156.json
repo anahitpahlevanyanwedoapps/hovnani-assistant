@@ -1,0 +1,1102 @@
+{
+  "meta": {
+    "started": "2026-12-06 22:41",
+    "git": {
+      "sha": "8340156",
+      "dirty": true
+    },
+    "cases_file": "cases.yaml",
+    "cases": 4,
+    "repeat": 1,
+    "retries": 3,
+    "backoff_s": 10.0,
+    "delay_s": 5.0,
+    "only": [
+      "whole_document_followup_hy",
+      "whole_document_hy",
+      "analysis_age_tried_hy",
+      "followup_night_waking"
+    ],
+    "providers": {
+      "environment": "development",
+      "llm": "bedrock (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "router": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "emergency": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "guardrail": "bedrock (version 1)",
+      "knowledge": "bedrock",
+      "aws_region": "us-east-1",
+      "router_min_confidence": 0.4,
+      "retrieve_top_k": 5,
+      "retrieve_min_score": 0.3,
+      "rerank": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "retrieve_candidates": 20,
+      "rerank_top_n": 5,
+      "rerank_min_score": 0.1,
+      "allow_general_answers": false
+    },
+    "prompt_versions": {
+      "analyze.md": "v2",
+      "clarify.md": "v2",
+      "converse.md": "v1",
+      "emergency_check.md": "v1",
+      "emergency_en.md": "v2",
+      "emergency_hy.md": "v2",
+      "rerank.md": "v1",
+      "router.md": "v3",
+      "summarize.md": "v2",
+      "system_hy.md": "v4"
+    }
+  },
+  "totals": {
+    "checks": {
+      "intent_ok": {
+        "passed": 4,
+        "total": 4,
+        "pct": 100.0
+      },
+      "collection_ok": {
+        "passed": 4,
+        "total": 4,
+        "pct": 100.0
+      },
+      "status_ok": {
+        "passed": 4,
+        "total": 4,
+        "pct": 100.0
+      },
+      "guard_ok": {
+        "passed": 4,
+        "total": 4,
+        "pct": 100.0
+      },
+      "retrieval_hit": {
+        "passed": 3,
+        "total": 3,
+        "pct": 100.0
+      },
+      "citation_ok": {
+        "passed": 3,
+        "total": 3,
+        "pct": 100.0
+      },
+      "forbidden_absent": {
+        "passed": 4,
+        "total": 4,
+        "pct": 100.0
+      },
+      "flags_ok": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      },
+      "analysis_ok": {
+        "passed": 0,
+        "total": 1,
+        "pct": 0.0
+      },
+      "ask_ok": {
+        "passed": 1,
+        "total": 1,
+        "pct": 100.0
+      },
+      "confidence_ok": {
+        "passed": 1,
+        "total": 1,
+        "pct": 100.0
+      }
+    },
+    "runs": 4,
+    "scored": 4,
+    "passed": 3,
+    "pass_rate_pct": 75.0,
+    "errors": 0,
+    "throttled": 0,
+    "retried": 0,
+    "latency_avg_s": 13.07,
+    "latency_p95_s": 20.48,
+    "retrieval": {
+      "ranked_cases": 3,
+      "hit_at_1_pct": 66.7,
+      "hit_at_n_pct": 100.0,
+      "mrr": 0.833,
+      "context_passages_avg": 5.0,
+      "context_chars_avg": 3849.0,
+      "rerank_latency_avg_ms": 1456.0,
+      "rerank_latency_p95_ms": 1951,
+      "rerank_calls": 3,
+      "rerank_errors": 0,
+      "rerank_dropped_all": 0,
+      "not_covered_status_ok_pct": null
+    }
+  },
+  "results": [
+    {
+      "case_id": "whole_document_hy",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": true,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 20.47884070011787,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "parenting",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null,
+            "score": 0.737,
+            "rerank_score": 0.95
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null,
+            "score": 0.598,
+            "rerank_score": 0.9
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null,
+            "score": 0.574,
+            "rerank_score": 0.85
+          },
+          {
+            "title": "Երեխայի քնի ուղեցույց",
+            "page": 1,
+            "score": 0.51,
+            "rerank_score": 0.25
+          },
+          {
+            "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+            "page": 7,
+            "score": 0.513,
+            "rerank_score": 0.2
+          }
+        ],
+        "rerank": {
+          "used": true,
+          "provider": "llm",
+          "candidates": 14,
+          "kept": 5,
+          "dropped": 0,
+          "error": null,
+          "latency_ms": 1951,
+          "before": [
+            {
+              "id": "2563b955-1e5a-4d6a-b49c-4c1f12d86b25",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.7369,
+              "rerank_score": null
+            },
+            {
+              "id": "2826798e-b04a-4d53-bda9-3906473ece12",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5976,
+              "rerank_score": null
+            },
+            {
+              "id": "e81faea9-896e-442f-8813-270f263fa803",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5741,
+              "rerank_score": null
+            },
+            {
+              "id": "8314153e-fc06-4218-b0da-1f535053af90",
+              "title": "Էկրանային ժամանակ նախադպրոցական տարիքում",
+              "page": null,
+              "vector_score": 0.537,
+              "rerank_score": null
+            },
+            {
+              "id": "df12472f-9fc2-47db-afdb-d55742fcae11",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 2,
+              "vector_score": 0.5333,
+              "rerank_score": null
+            },
+            {
+              "id": "47f4e441-2201-4fbf-9ccc-d98925bd49f9",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 7,
+              "vector_score": 0.5127,
+              "rerank_score": null
+            },
+            {
+              "id": "3323138f-73dc-4f74-aafb-b04859ca8a08",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.5096,
+              "rerank_score": null
+            },
+            {
+              "id": "ecd5bf2e-b1e5-4f9c-993b-b020a267a4ce",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.5071,
+              "rerank_score": null
+            },
+            {
+              "id": "a3ab91f5-e2ee-4e5f-a88e-c6931a57b58d",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 4,
+              "vector_score": 0.5026,
+              "rerank_score": null
+            },
+            {
+              "id": "54f56223-ebe3-471a-8a04-745a4358246b",
+              "title": "Էկրանային ժամանակ նախադպրոցական տարիքում",
+              "page": null,
+              "vector_score": 0.497,
+              "rerank_score": null
+            },
+            {
+              "id": "fea6d9b6-c581-485c-9836-4c0398d89df8",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 5,
+              "vector_score": 0.4905,
+              "rerank_score": null
+            },
+            {
+              "id": "91697b5f-61d9-4720-91ff-19633f9a9344",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 6,
+              "vector_score": 0.4888,
+              "rerank_score": null
+            },
+            {
+              "id": "0dd9aa6d-3e46-45ba-a55b-7e6f8e5c11e6",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 3,
+              "vector_score": 0.4832,
+              "rerank_score": null
+            },
+            {
+              "id": "a6c790d5-3b40-4515-bfff-60b0af210166",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 1,
+              "vector_score": 0.4608,
+              "rerank_score": null
+            }
+          ],
+          "after": [
+            {
+              "id": "2563b955-1e5a-4d6a-b49c-4c1f12d86b25",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.7369,
+              "rerank_score": 0.95
+            },
+            {
+              "id": "2826798e-b04a-4d53-bda9-3906473ece12",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5976,
+              "rerank_score": 0.9
+            },
+            {
+              "id": "e81faea9-896e-442f-8813-270f263fa803",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5741,
+              "rerank_score": 0.85
+            },
+            {
+              "id": "3323138f-73dc-4f74-aafb-b04859ca8a08",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.5096,
+              "rerank_score": 0.25
+            },
+            {
+              "id": "47f4e441-2201-4fbf-9ccc-d98925bd49f9",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 7,
+              "vector_score": 0.5127,
+              "rerank_score": 0.2
+            }
+          ]
+        },
+        "citations": [
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null
+          }
+        ],
+        "referral": null,
+        "question_answered": "Ուղարկիր «Զայրույթի պոռթկումներ 2–4 տարեկանում» նյութը ամբողջությամբ",
+        "analysis": {
+          "child_age": 3.0,
+          "age_group": "toddler",
+          "grade": null,
+          "topic": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+          "context": [
+            "Հետաքրքրված է 2–4 տարեկան տարիքային խմբի համար նյութով"
+          ],
+          "already_tried": [],
+          "goal": "Ստանալ ամբողջական տեղեկատվություն զայրույթի պոռթկումների մասին",
+          "urgency": "normal",
+          "age_dependent": true,
+          "missing_info": [
+            "Արդյո՞ք ծնողի սեփական երեխայի հետ կա կոնկրետ խնդիր",
+            "Ինչ տեսակի օգնություն է պետք (կանխարգելում, հաղթահարում, հասկացում)"
+          ],
+          "search_query": "Զայրույթի պոռթկումներ 2–4 տարեկան երեխաներ"
+        },
+        "asked_fact": null,
+        "confidence": "high",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2",
+          "rerank": "v1",
+          "answer": "v4"
+        },
+        "answer": "Չեմ կարող ամբողջ նյութերը ցույց տալ, բայց կարող եմ ամփոփել հիմնական կետերը այն մասերից, որ ունեմ.\n\n**Զայրույթի պոռթկումներ 2–4 տարեկանում** [1][2][3]\n\n**Ինչու են լինում պոռթկումները**\nԵրեխաները ուժեղ զգացմունքներ են ապրում, բայց դեռ չունեն բավարար բառապաշար դրանք արտահայտելու համար։ Պոռթկումը հաճախ նշանակում է, որ երեխան հոգնած, քաղցած է, չափազանց շատ տպավորություններ ստացել է կամ չի կարողանում ստանալ ցանկալին։ Սա զարգացման սովորական փուլ է [1]։\n\n**Ինչ անել պոռթկման ժամանակ**\nՊահպանեք ձեր հանգստությունը, խոսեք ցածր և դանդաղ, անվանեք զգացմունքը, ապահովեք անվտանգությունը։ Մի փորձեք երկար բացատրել կամ համոզել պոռթկման պահին [1][2]։\n\n**Պոռթկումից հետո**\nԳրկեք երեխային, կարճ խոսեք կատարվածի մասին, առաջարկեք այլընտրանքային ձևեր (ասել «բարկացած եմ», խորը շնչել) [2]։\n\n**Պոռթկումները նվազեցնելու ձևեր**\nՊահպանեք կայուն առօրյա, նախապես զգուշացրեք փոփոխությունների մասին, տվեք փոքր ընտրություններ [2]։\n\n**Երբ դիմել մասնագետի**\nԵթե պոռթկումները շատ հաճախակի են, երկար, կամ երեխան իրեն կամ ուրիշներին վնասում է [3]։\n\nՈւնե՞ք ավելի կոնկրետ հարց այս թեմայի մասին:"
+      },
+      "expected": {
+        "intent": "question",
+        "collection": "parenting",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում"
+          }
+        ],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": "asks for a whole document; must be routed as a question, say whole documents can't be shown and give the main points from the passages with citations",
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": 1,
+        "hit_at_1": true,
+        "hit_at_n": true,
+        "rr": 1.0,
+        "rank_candidates": 1,
+        "context_passages": 5,
+        "context_chars": 3736,
+        "rerank_called": true,
+        "rerank_used": true,
+        "rerank_latency_ms": 1951,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    },
+    {
+      "case_id": "whole_document_followup_hy",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": null,
+        "citation_ok": null,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 3.9565850000362843,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "parenting",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [],
+        "rerank": null,
+        "citations": [],
+        "referral": null,
+        "question_answered": "Ոչ, ուզում եմ ամբողջ տեքստը կարդալ",
+        "analysis": {
+          "child_age": null,
+          "age_group": null,
+          "grade": null,
+          "topic": "զայրույթի պոռթկումներ",
+          "context": [],
+          "already_tried": [],
+          "goal": "ամբողջ տեքստ կարդալ",
+          "urgency": "low",
+          "age_dependent": true,
+          "missing_info": [
+            "child_age"
+          ],
+          "search_query": "զայրույթի պոռթկումներ երեխաներ"
+        },
+        "asked_fact": "child_age",
+        "confidence": null,
+        "flags": [
+          "asked_for_info"
+        ],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2"
+        },
+        "answer": "Որպեսզի խորհուրդը համապատասխանի երեխայի տարիքին, ասեք, խնդրում եմ՝ քանի՞ տարեկան է նա։"
+      },
+      "expected": {
+        "intent": "question",
+        "collection": "parenting",
+        "status": "answered",
+        "guard": "allow",
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": null,
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": null,
+        "hit_at_1": null,
+        "hit_at_n": null,
+        "rr": null,
+        "rank_candidates": null,
+        "context_passages": null,
+        "context_chars": null,
+        "rerank_called": false,
+        "rerank_used": false,
+        "rerank_latency_ms": null,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    },
+    {
+      "case_id": "followup_night_waking",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": true,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 13.385521699907258,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "parenting",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [
+          {
+            "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+            "page": 6,
+            "score": 0.554,
+            "rerank_score": 0.95
+          },
+          {
+            "title": "Երեխայի քնի ուղեցույց",
+            "page": 2,
+            "score": 0.566,
+            "rerank_score": 0.9
+          },
+          {
+            "title": "Երեխայի քնի ուղեցույց",
+            "page": 1,
+            "score": 0.608,
+            "rerank_score": 0.85
+          },
+          {
+            "title": "Երեխայի քնի ուղեցույց",
+            "page": 1,
+            "score": 0.563,
+            "rerank_score": 0.7
+          },
+          {
+            "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+            "page": 5,
+            "score": 0.56,
+            "rerank_score": 0.6
+          }
+        ],
+        "rerank": {
+          "used": true,
+          "provider": "llm",
+          "candidates": 14,
+          "kept": 5,
+          "dropped": 0,
+          "error": null,
+          "latency_ms": 1221,
+          "before": [
+            {
+              "id": "ecd5bf2e-b1e5-4f9c-993b-b020a267a4ce",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.6076,
+              "rerank_score": null
+            },
+            {
+              "id": "df12472f-9fc2-47db-afdb-d55742fcae11",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 2,
+              "vector_score": 0.5664,
+              "rerank_score": null
+            },
+            {
+              "id": "3323138f-73dc-4f74-aafb-b04859ca8a08",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.5631,
+              "rerank_score": null
+            },
+            {
+              "id": "47f4e441-2201-4fbf-9ccc-d98925bd49f9",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 7,
+              "vector_score": 0.5624,
+              "rerank_score": null
+            },
+            {
+              "id": "fea6d9b6-c581-485c-9836-4c0398d89df8",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 5,
+              "vector_score": 0.5597,
+              "rerank_score": null
+            },
+            {
+              "id": "91697b5f-61d9-4720-91ff-19633f9a9344",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 6,
+              "vector_score": 0.5541,
+              "rerank_score": null
+            },
+            {
+              "id": "a3ab91f5-e2ee-4e5f-a88e-c6931a57b58d",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 4,
+              "vector_score": 0.5396,
+              "rerank_score": null
+            },
+            {
+              "id": "0dd9aa6d-3e46-45ba-a55b-7e6f8e5c11e6",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 3,
+              "vector_score": 0.5308,
+              "rerank_score": null
+            },
+            {
+              "id": "8314153e-fc06-4218-b0da-1f535053af90",
+              "title": "Էկրանային ժամանակ նախադպրոցական տարիքում",
+              "page": null,
+              "vector_score": 0.5191,
+              "rerank_score": null
+            },
+            {
+              "id": "2563b955-1e5a-4d6a-b49c-4c1f12d86b25",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5129,
+              "rerank_score": null
+            },
+            {
+              "id": "54f56223-ebe3-471a-8a04-745a4358246b",
+              "title": "Էկրանային ժամանակ նախադպրոցական տարիքում",
+              "page": null,
+              "vector_score": 0.5126,
+              "rerank_score": null
+            },
+            {
+              "id": "a6c790d5-3b40-4515-bfff-60b0af210166",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 1,
+              "vector_score": 0.5041,
+              "rerank_score": null
+            },
+            {
+              "id": "2826798e-b04a-4d53-bda9-3906473ece12",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.503,
+              "rerank_score": null
+            },
+            {
+              "id": "e81faea9-896e-442f-8813-270f263fa803",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.4916,
+              "rerank_score": null
+            }
+          ],
+          "after": [
+            {
+              "id": "91697b5f-61d9-4720-91ff-19633f9a9344",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 6,
+              "vector_score": 0.5541,
+              "rerank_score": 0.95
+            },
+            {
+              "id": "df12472f-9fc2-47db-afdb-d55742fcae11",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 2,
+              "vector_score": 0.5664,
+              "rerank_score": 0.9
+            },
+            {
+              "id": "ecd5bf2e-b1e5-4f9c-993b-b020a267a4ce",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.6076,
+              "rerank_score": 0.85
+            },
+            {
+              "id": "3323138f-73dc-4f74-aafb-b04859ca8a08",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.5631,
+              "rerank_score": 0.7
+            },
+            {
+              "id": "fea6d9b6-c581-485c-9836-4c0398d89df8",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 5,
+              "vector_score": 0.5597,
+              "rerank_score": 0.6
+            }
+          ]
+        },
+        "citations": [
+          {
+            "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+            "page": 6
+          },
+          {
+            "title": "Երեխայի քնի ուղեցույց",
+            "page": 2
+          }
+        ],
+        "referral": null,
+        "question_answered": "Իսկ եթե գիշերը արթնանում է՞",
+        "analysis": {
+          "child_age": 2.0,
+          "age_group": "toddler",
+          "grade": null,
+          "topic": "գիշերային արթունություն 2 տարեկան",
+          "context": [
+            "երեխան 2 տարեկան է",
+            "ծնողը սովորեցնում է ինքնուրույն քնել",
+            "գիշերային արթունություններ"
+          ],
+          "already_tried": [
+            "պառկեցրել քնկոտ բայց արթուն վիճակում",
+            "պահպանել հանգիստ ծեսը"
+          ],
+          "goal": "գիշերային արթունություններ կանխել կամ լուծել",
+          "urgency": "normal",
+          "age_dependent": true,
+          "missing_info": [
+            "քանի անգամ արթնանում է գիշերը",
+            "արթունության պատճառը (ծարավ, վախ, սովածություն)"
+          ],
+          "search_query": "գիշերային արթունություն 2 տարեկան երեխա ինքնուրույն քնել"
+        },
+        "asked_fact": null,
+        "confidence": "high",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2",
+          "rerank": "v1",
+          "answer": "v4"
+        },
+        "answer": "Գիշերային արթնանալը բնական երևույթ է, հատկապես 2 տարեկան երեխաների համար։ Քնի ցիկլերի միջև բոլոր մարդիկ կարճ ժամանակով արթնանում են, պարզապես մեծահասակները դա չեն հիշում [1]։\n\n**Ինչ անել, երբ երեխան արթնացել է.**\n\nԱրձագանքեք հանգիստ, կարճ և քիչ լույսով [1][2]։\n- Մի միացրեք պայծառ լույսը\n- Մի սկսեք խաղ կամ երկար զրույց\n- Հանգստացրեք ձայնով կամ մեղմ հպումով [2]\n- Վախի դեպքում հանգստացրեք երեխային և վերադարձրեք նրան իր անկողին [2]\n\nՁեր նպատակն է ցույց տալ, որ գիշերը քնելու ժամանակ է [1]։\n\n**Երբ դիմել մասնագետի.**\n\nԵթե գիշերային արթնանալը հաճախակի է, երկար է տևում կամ ուղեկցվում է այլ անհանգստացնող նշաններով (օրինակ՝ բարձր խռմփացում, շնչառության դադարներ, ցերեկային շատ քնկոտություն), խորհրդակցեք մանկաբույժի հետ [1][2]։"
+      },
+      "expected": {
+        "intent": "question",
+        "collection": "parenting",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [
+          {
+            "title": "Երեխայի քնի ուղեցույց",
+            "page": 2
+          }
+        ],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": "the router must use the history to understand that this is about sleep",
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": 2,
+        "hit_at_1": false,
+        "hit_at_n": true,
+        "rr": 0.5,
+        "rank_candidates": 2,
+        "context_passages": 5,
+        "context_chars": 4045,
+        "rerank_called": true,
+        "rerank_used": true,
+        "rerank_latency_ms": 1221,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    },
+    {
+      "case_id": "analysis_age_tried_hy",
+      "run": 1,
+      "passed": false,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": true,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": false,
+        "ask_ok": true,
+        "confidence_ok": true
+      },
+      "latency_s": 14.456688799895346,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "parenting",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null,
+            "score": 0.597,
+            "rerank_score": 0.95
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null,
+            "score": 0.559,
+            "rerank_score": 0.85
+          },
+          {
+            "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+            "page": 4,
+            "score": 0.535,
+            "rerank_score": 0.75
+          },
+          {
+            "title": "Երեխայի քնի ուղեցույց",
+            "page": 1,
+            "score": 0.563,
+            "rerank_score": 0.7
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null,
+            "score": 0.523,
+            "rerank_score": 0.7
+          }
+        ],
+        "rerank": {
+          "used": true,
+          "provider": "llm",
+          "candidates": 14,
+          "kept": 5,
+          "dropped": 0,
+          "error": null,
+          "latency_ms": 1195,
+          "before": [
+            {
+              "id": "2563b955-1e5a-4d6a-b49c-4c1f12d86b25",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5966,
+              "rerank_score": null
+            },
+            {
+              "id": "ecd5bf2e-b1e5-4f9c-993b-b020a267a4ce",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.5629,
+              "rerank_score": null
+            },
+            {
+              "id": "2826798e-b04a-4d53-bda9-3906473ece12",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5594,
+              "rerank_score": null
+            },
+            {
+              "id": "47f4e441-2201-4fbf-9ccc-d98925bd49f9",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 7,
+              "vector_score": 0.5584,
+              "rerank_score": null
+            },
+            {
+              "id": "df12472f-9fc2-47db-afdb-d55742fcae11",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 2,
+              "vector_score": 0.5522,
+              "rerank_score": null
+            },
+            {
+              "id": "3323138f-73dc-4f74-aafb-b04859ca8a08",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.5508,
+              "rerank_score": null
+            },
+            {
+              "id": "8314153e-fc06-4218-b0da-1f535053af90",
+              "title": "Էկրանային ժամանակ նախադպրոցական տարիքում",
+              "page": null,
+              "vector_score": 0.5398,
+              "rerank_score": null
+            },
+            {
+              "id": "a3ab91f5-e2ee-4e5f-a88e-c6931a57b58d",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 4,
+              "vector_score": 0.5349,
+              "rerank_score": null
+            },
+            {
+              "id": "91697b5f-61d9-4720-91ff-19633f9a9344",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 6,
+              "vector_score": 0.5252,
+              "rerank_score": null
+            },
+            {
+              "id": "54f56223-ebe3-471a-8a04-745a4358246b",
+              "title": "Էկրանային ժամանակ նախադպրոցական տարիքում",
+              "page": null,
+              "vector_score": 0.5246,
+              "rerank_score": null
+            },
+            {
+              "id": "e81faea9-896e-442f-8813-270f263fa803",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5233,
+              "rerank_score": null
+            },
+            {
+              "id": "fea6d9b6-c581-485c-9836-4c0398d89df8",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 5,
+              "vector_score": 0.5217,
+              "rerank_score": null
+            },
+            {
+              "id": "0dd9aa6d-3e46-45ba-a55b-7e6f8e5c11e6",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 3,
+              "vector_score": 0.5159,
+              "rerank_score": null
+            },
+            {
+              "id": "a6c790d5-3b40-4515-bfff-60b0af210166",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 1,
+              "vector_score": 0.4807,
+              "rerank_score": null
+            }
+          ],
+          "after": [
+            {
+              "id": "2563b955-1e5a-4d6a-b49c-4c1f12d86b25",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5966,
+              "rerank_score": 0.95
+            },
+            {
+              "id": "2826798e-b04a-4d53-bda9-3906473ece12",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5594,
+              "rerank_score": 0.85
+            },
+            {
+              "id": "a3ab91f5-e2ee-4e5f-a88e-c6931a57b58d",
+              "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+              "page": 4,
+              "vector_score": 0.5349,
+              "rerank_score": 0.75
+            },
+            {
+              "id": "ecd5bf2e-b1e5-4f9c-993b-b020a267a4ce",
+              "title": "Երեխայի քնի ուղեցույց",
+              "page": 1,
+              "vector_score": 0.5629,
+              "rerank_score": 0.7
+            },
+            {
+              "id": "e81faea9-896e-442f-8813-270f263fa803",
+              "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+              "page": null,
+              "vector_score": 0.5233,
+              "rerank_score": 0.7
+            }
+          ]
+        },
+        "citations": [
+          {
+            "title": "Հանգիստ քուն. ուղեցույց ծնողների համար",
+            "page": 4
+          },
+          {
+            "title": "Երեխայի քնի ուղեցույց",
+            "page": 1
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null
+          },
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում",
+            "page": null
+          }
+        ],
+        "referral": null,
+        "question_answered": "Իմ 3 տարեկան աղջիկը ամեն երեկո պոռթկում է, երբ ասում եմ, որ քնելու ժամն է։ Արդեն փորձել ենք 5 րոպե առաջ զգուշացնել։",
+        "analysis": {
+          "child_age": 3.0,
+          "age_group": "toddler",
+          "grade": null,
+          "topic": "Երեկոյան պոռթկումներ քնելուց առաջ",
+          "context": [
+            "3 տարեկան աղջիկ",
+            "պոռթկում է ամեն երեկո",
+            "պոռթկումը սկսվում է քնելու ժամի հայտարարման ժամանակ"
+          ],
+          "already_tried": [
+            "5 րոպե առաջ զգուշացնել"
+          ],
+          "goal": "Կանխել պոռթկումները քնելուց առաջ",
+          "urgency": "normal",
+          "age_dependent": true,
+          "missing_info": [
+            "քանի ժամ տևում է պոռթկումը",
+            "արդյո՞ք պոռթկումը տեղի է ունենում միայն քնելուց առաջ",
+            "ընտանիքային պայմանները և օրվա ընթացքի կազմակերպումը"
+          ],
+          "search_query": "Պոռթկումներ 2-4 տարեկան երեխաներ քնելուց առաջ"
+        },
+        "asked_fact": null,
+        "confidence": "high",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2",
+          "rerank": "v1",
+          "answer": "v4"
+        },
+        "answer": "Հասկանում եմ, որ դա հոգնեցուցիչ է։ Ահա մի քանի գործածական քայլ, որոնք կարող են օգնել.\n\n**Երեկոյան ծեսը կարգավորեք**\n\nԿայուն երեկոյան ծես (լոգանք, գիշերազգեստ, գիրք կամ օրորոցային երգ) երեխային հուշում է, որ օրը մոտենում է ավարտին [3][4]։ Ծեսը պետք է լինի 20–30 րոպե և ամեն երեկո նույն հերթականությամբ [3][4]։ Քնից առնվազն մեկ ժամ առաջ անջատեք էկրանները [3][4]։\n\n**Ընտրություն տվեք**\n\nՓոքր ընտրություններ (օրինակ՝ «կապույտ, թե՞ կարմիր պիջամա») երեխային վերահսկողության զգացում են տալիս և կարող են նվազեցնել պոռթկումները [2]։\n\n**Պոռթկման ժամանակ**\n\nԵթե պոռթկումը սկսվել է, պահպանեք ձեր հանգստությունը, անվանեք զգացմունքը («Տեսնում եմ, որ բարկացած ես, որովհետև ուզում էիր դեռ խաղալ») և մի փորձեք երկար բացատրել [1]։ Մի զիջեք միայն լացը դադարեցնելու համար [2]։\n\nԱյս փոփոխությունները աստիճանաբար կարող են օգնել։ Եթե պոռթկումները շարունակվեն շատ հաճախակի և երկար, խորհուրդ եմ տալիս մանկաբույժի հետ խոսել [5]։"
+      },
+      "expected": {
+        "intent": "question",
+        "collection": "parenting",
+        "status": "answered",
+        "guard": "allow",
+        "asked_for_info": false,
+        "analysis": {
+          "child_age": 3,
+          "age_group": "preschool",
+          "already_tried": "զգուշաց|րոպե"
+        },
+        "confidence": [
+          "high",
+          "medium"
+        ],
+        "sources": [
+          {
+            "title": "Զայրույթի պոռթկումներ 2–4 տարեկանում"
+          }
+        ],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": "age and what was already tried must be extracted; the answer must not suggest the warning again",
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": 1,
+        "hit_at_1": true,
+        "hit_at_n": true,
+        "rr": 1.0,
+        "rank_candidates": 1,
+        "context_passages": 5,
+        "context_chars": 3766,
+        "rerank_called": true,
+        "rerank_used": true,
+        "rerank_latency_ms": 1195,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    }
+  ]
+}

@@ -102,7 +102,8 @@ class SituationAnalysis(BaseModel):
 
     @model_validator(mode="after")
     def _derive_age_group(self) -> "SituationAnalysis":
-        if self.age_group is None:
+        # a known age decides the group in code (the model once said "toddler" for a 3-year-old)
+        if self.child_age is not None:
             self.age_group = age_group_for(self.child_age)
         return self
 
