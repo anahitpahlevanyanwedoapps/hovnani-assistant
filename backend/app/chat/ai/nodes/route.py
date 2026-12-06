@@ -1,6 +1,7 @@
 """The `route` node and the router it uses: what kind of message this is, and which collection to search.
 
-intent: "question" (search a collection) | "small_talk" | "about" | "unclear" | "off_topic".
+intent: "question" (search a collection) | "small_talk" | "about" | "unclear" | "off_topic"
+        | "forget_memory" (forget the remembered child's age; app/chat/ai/nodes/forget_memory.py).
 Only a "question" gets a collection; only a question with a confident collection reaches the Knowledge Base.
 
 ROUTER_PROVIDER:
@@ -34,13 +35,14 @@ NONE = "none"
 # confidence below ROUTER_MIN_CONFIDENCE + this -> review flag "router_low_confidence"
 LOW_CONFIDENCE_MARGIN = 0.2
 
-Intent = Literal["question", "small_talk", "about", "unclear", "off_topic"]
+Intent = Literal["question", "small_talk", "about", "unclear", "off_topic", "forget_memory"]
 
 
 class RouteResult(BaseModel):
     intent: Intent = Field(
         description='"question" (searchable), "small_talk" (greeting/thanks/bye), "about" (what can you do), '
-        '"unclear" (nothing to search yet) or "off_topic" (real question unrelated to every collection)'
+        '"unclear" (nothing to search yet), "off_topic" (real question unrelated to every collection) or '
+        '"forget_memory" (asks the assistant to forget what it remembers, e.g. the child\'s age)'
     )
     collection: str = Field(description='slug of the best collection for a "question", otherwise "none"')
     confidence: float = Field(ge=0, le=1, description="how sure you are, 0..1")
@@ -163,6 +165,12 @@ ABOUT = re.compile(
     r"(what can you do|who are you|what are you|how do you work|are you a (doctor|human|bot)|"
     r"ինչ կարող ես|ով ես|ինչ ես անում|ինչպես ես աշխատում|ինչով կարող ես օգնել|որտեղից ես)"
 )
+# "forget / clear / don't remember" + "memory / age / about me": asks to forget the remembered child's age
+FORGET_MEMORY = re.compile(
+    r"\b(forget|delete|clear|erase|remove|don t remember|do not remember|stop remembering)\b.*"
+    r"\b(memory|remember\w*|age|about me)\b|"
+    r"(մոռաց|ջնջ|մաքր|մի հիշ|չհիշ).*(հիշողությ|հիշած|տարիք|իմ մասին)"
+)
 MAX_SMALL_TALK_WORDS = 6
 
 
@@ -186,6 +194,10 @@ def _fake_route(question: str) -> RouteResult:
     text = _normalize(question)
     words = text.split()
 
+    if FORGET_MEMORY.search(text):
+        return RouteResult(
+            intent="forget_memory", collection=NONE, confidence=0.9, topic="forget memory", medical=False
+        )
     if ABOUT.search(text):
         return RouteResult(intent="about", collection=NONE, confidence=0.9, topic="about", medical=False)
     if len(words) <= MAX_SMALL_TALK_WORDS and SMALL_TALK.search(text):

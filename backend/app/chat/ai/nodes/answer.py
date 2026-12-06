@@ -132,6 +132,8 @@ def situation_block(analysis: dict | None, required_facts: list[str] | tuple = (
         lines.append(f"- Child's age: {a['child_age']:g} years")
     if a.get("age_group"):
         lines.append(f"- Age group: {AGE_GROUP_NAMES.get(a['age_group'], a['age_group'])}")
+    if a.get("age_remembered"):
+        lines.append("- The age is remembered from an earlier conversation (the parent did not repeat it)")
     if a.get("grade") is not None:
         lines.append(f"- School grade: {a['grade']}")
     if a.get("context"):

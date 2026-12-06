@@ -25,6 +25,14 @@
     "account": "Account",
     "openMenu": "Open menu"
   },
+  "memory": {
+    "title": "Remembered about you",
+    "childAgeYears": "Child's age: {{age}} years",
+    "childAgeMonths": "Child's age: {{age}} months",
+    "hint": "Used in new conversations so you don't have to repeat it.",
+    "forget": "Forget child's age",
+    "forgetFailed": "Couldn't forget it. Please try again."
+  },
   "auth": {
     "login": {
       "title": "Sign in",

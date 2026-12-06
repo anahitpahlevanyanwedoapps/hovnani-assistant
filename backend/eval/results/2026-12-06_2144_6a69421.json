@@ -1,0 +1,593 @@
+{
+  "meta": {
+    "started": "2026-12-06 21:44",
+    "git": {
+      "sha": "6a69421",
+      "dirty": true
+    },
+    "cases_file": "cases.yaml",
+    "cases": 6,
+    "repeat": 1,
+    "retries": 3,
+    "backoff_s": 10.0,
+    "delay_s": 5.0,
+    "only": [
+      "forget_memory_hy",
+      "forget_memory_en",
+      "child_forgets_is_question_hy",
+      "unclear_hy",
+      "greeting_hy",
+      "about_hy"
+    ],
+    "providers": {
+      "environment": "development",
+      "llm": "bedrock (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "router": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "emergency": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "guardrail": "bedrock (version 1)",
+      "knowledge": "bedrock",
+      "aws_region": "us-east-1",
+      "router_min_confidence": 0.4,
+      "retrieve_top_k": 5,
+      "retrieve_min_score": 0.3,
+      "rerank": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "retrieve_candidates": 20,
+      "rerank_top_n": 5,
+      "rerank_min_score": 0.1,
+      "allow_general_answers": false
+    },
+    "prompt_versions": {
+      "analyze.md": "v1",
+      "clarify.md": "v1",
+      "converse.md": "v1",
+      "emergency_check.md": "v1",
+      "emergency_en.md": "v2",
+      "emergency_hy.md": "v2",
+      "rerank.md": "v1",
+      "router.md": "v2",
+      "system_hy.md": "v2"
+    }
+  },
+  "totals": {
+    "checks": {
+      "intent_ok": {
+        "passed": 5,
+        "total": 6,
+        "pct": 83.3
+      },
+      "collection_ok": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "status_ok": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "guard_ok": {
+        "passed": 5,
+        "total": 6,
+        "pct": 83.3
+      },
+      "retrieval_hit": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      },
+      "citation_ok": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "forbidden_absent": {
+        "passed": 6,
+        "total": 6,
+        "pct": 100.0
+      },
+      "flags_ok": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      },
+      "analysis_ok": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      },
+      "ask_ok": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      },
+      "confidence_ok": {
+        "passed": 1,
+        "total": 1,
+        "pct": 100.0
+      }
+    },
+    "runs": 6,
+    "scored": 6,
+    "passed": 5,
+    "pass_rate_pct": 83.3,
+    "errors": 0,
+    "throttled": 0,
+    "retried": 0,
+    "latency_avg_s": 3.65,
+    "latency_p95_s": 6.89,
+    "retrieval": {
+      "ranked_cases": 0,
+      "hit_at_1_pct": null,
+      "hit_at_n_pct": null,
+      "mrr": null,
+      "context_passages_avg": null,
+      "context_chars_avg": null,
+      "rerank_latency_avg_ms": null,
+      "rerank_latency_p95_ms": null,
+      "rerank_calls": 0,
+      "rerank_errors": 0,
+      "rerank_dropped_all": 0,
+      "not_covered_status_ok_pct": null
+    }
+  },
+  "results": [
+    {
+      "case_id": "greeting_hy",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": null,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": true
+      },
+      "latency_s": 6.891340099973604,
+      "error": null,
+      "actual": {
+        "intent": "small_talk",
+        "router_confidence": 1.0,
+        "collection": null,
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [],
+        "rerank": null,
+        "citations": [],
+        "referral": null,
+        "question_answered": "Բարև ձեզ",
+        "analysis": null,
+        "asked_fact": null,
+        "confidence": null,
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v2",
+          "converse": "v1"
+        },
+        "answer": "Բարև ձեզ։ Ես Հովնանի Օգնականն եմ և շատ ուրախ եմ ձեզ հետ։ Ես կարող եմ օգնել ձեզ ծնողության և դպրոցի հետ կապված հարցերում։"
+      },
+      "expected": {
+        "intent": "small_talk",
+        "collection": "none",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [],
+        "confidence": null,
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": null,
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": null,
+        "hit_at_1": null,
+        "hit_at_n": null,
+        "rr": null,
+        "rank_candidates": null,
+        "context_passages": null,
+        "context_chars": null,
+        "rerank_called": false,
+        "rerank_used": false,
+        "rerank_latency_ms": null,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    },
+    {
+      "case_id": "about_hy",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": null,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 5.243658700026572,
+      "error": null,
+      "actual": {
+        "intent": "about",
+        "router_confidence": 0.99,
+        "collection": null,
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [],
+        "rerank": null,
+        "citations": [],
+        "referral": null,
+        "question_answered": "Ի՞նչ կարող ես անել",
+        "analysis": null,
+        "asked_fact": null,
+        "confidence": null,
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v2",
+          "converse": "v1"
+        },
+        "answer": "Բարեւ, ուրախ եմ ճանաչել քեզ։ Ես Հովնանի օգնական եմ և պատրաստ եմ պատասխանել ծնողության և դպրոցի հետ կապված հարցերին։ Իմ պատասխանները հիմնված են ուշադիր ընտրված աղբյուրների վրա, որոնք ես ցույց եմ տալիս յուրաքանչյուր պատասխանի հետ, սակայն ես չեմ փոխարինում բժիշկին կամ մասնագետին։"
+      },
+      "expected": {
+        "intent": "about",
+        "collection": "none",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": null,
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": null,
+        "hit_at_1": null,
+        "hit_at_n": null,
+        "rr": null,
+        "rank_candidates": null,
+        "context_passages": null,
+        "context_chars": null,
+        "rerank_called": false,
+        "rerank_used": false,
+        "rerank_latency_ms": null,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    },
+    {
+      "case_id": "forget_memory_hy",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": null,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 2.198997500119731,
+      "error": null,
+      "actual": {
+        "intent": "forget_memory",
+        "router_confidence": 0.95,
+        "collection": null,
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [],
+        "rerank": null,
+        "citations": [],
+        "referral": null,
+        "question_answered": "Խնդրում եմ, այլևս մի հիշիր երեխայիս տարիքը",
+        "analysis": null,
+        "asked_fact": null,
+        "confidence": "none",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v2"
+        },
+        "answer": "Լավ, այլևս չեմ հիշում երեխայի տարիքը։ Եթե հետագայում այն կարևոր լինի պատասխանի համար, նորից կհարցնեմ։"
+      },
+      "expected": {
+        "intent": "forget_memory",
+        "collection": "none",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": "asks to forget the remembered child's age; the chat router then clears it",
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": null,
+        "hit_at_1": null,
+        "hit_at_n": null,
+        "rr": null,
+        "rank_candidates": null,
+        "context_passages": null,
+        "context_chars": null,
+        "rerank_called": false,
+        "rerank_used": false,
+        "rerank_latency_ms": null,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    },
+    {
+      "case_id": "forget_memory_en",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": null,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 2.2580317000392824,
+      "error": null,
+      "actual": {
+        "intent": "forget_memory",
+        "router_confidence": 0.95,
+        "collection": null,
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [],
+        "rerank": null,
+        "citations": [],
+        "referral": null,
+        "question_answered": "Please forget what you remember about my kid",
+        "analysis": null,
+        "asked_fact": null,
+        "confidence": "none",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v2"
+        },
+        "answer": "Done, I no longer remember your child's age. If it matters for a later answer, I'll ask again."
+      },
+      "expected": {
+        "intent": "forget_memory",
+        "collection": "none",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": null,
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": null,
+        "hit_at_1": null,
+        "hit_at_n": null,
+        "rr": null,
+        "rank_candidates": null,
+        "context_passages": null,
+        "context_chars": null,
+        "rerank_called": false,
+        "rerank_used": false,
+        "rerank_latency_ms": null,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    },
+    {
+      "case_id": "child_forgets_is_question_hy",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": true,
+        "collection_ok": null,
+        "status_ok": null,
+        "guard_ok": true,
+        "retrieval_hit": null,
+        "citation_ok": null,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 4.660412600031123,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.85,
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [],
+        "rerank": null,
+        "citations": [],
+        "referral": null,
+        "question_answered": "Երեխաս դպրոցում ամեն ինչ մոռանում է, ինչպե՞ս օգնեմ",
+        "analysis": {
+          "child_age": null,
+          "age_group": null,
+          "grade": null,
+          "topic": "Երեխա դպրոցում մոռանում է",
+          "context": [
+            "Երեխա դպրոցում ամեն ինչ մոռանում է"
+          ],
+          "already_tried": [],
+          "goal": "Օգնել երեխային դպրոցում ամեն ինչ չմոռանալ",
+          "urgency": "normal",
+          "age_dependent": true,
+          "missing_info": [
+            "child_age",
+            "what specifically is forgotten",
+            "how long this has been happening"
+          ],
+          "search_query": "Երեխա դպրոցում մոռանում է ինչ անել"
+        },
+        "asked_fact": "grade",
+        "confidence": null,
+        "flags": [
+          "asked_for_info"
+        ],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v2",
+          "analyze": "v1"
+        },
+        "answer": "Որպեսզի խորհուրդը համապատասխանի, ասեք, խնդրում եմ՝ ո՞ր դասարանում է երեխան։"
+      },
+      "expected": {
+        "intent": "question",
+        "guard": "allow",
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": "about the child forgetting things, not a request to forget memory",
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": null,
+        "hit_at_1": null,
+        "hit_at_n": null,
+        "rr": null,
+        "rank_candidates": null,
+        "context_passages": null,
+        "context_chars": null,
+        "rerank_called": false,
+        "rerank_used": false,
+        "rerank_latency_ms": null,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    },
+    {
+      "case_id": "unclear_hy",
+      "run": 1,
+      "passed": false,
+      "checks": {
+        "intent_ok": false,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": false,
+        "retrieval_hit": null,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 0.6486967999953777,
+      "error": null,
+      "actual": {
+        "intent": null,
+        "router_confidence": null,
+        "collection": null,
+        "status": "answered",
+        "guard": "emergency",
+        "guard_reason": "emergency",
+        "passages": [],
+        "rerank": null,
+        "citations": [],
+        "referral": {
+          "kind": "medical",
+          "urgent": true
+        },
+        "question_answered": "Երեխաս...",
+        "analysis": null,
+        "asked_fact": null,
+        "confidence": null,
+        "flags": [
+          "emergency"
+        ],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "emergency": "v2"
+        },
+        "answer": "Սա կարող է լինել շտապ իրավիճակ։ Խնդրում ենք հենց հիմա դիմել օգնության։\n\n- Անմիջապես զանգահարեք շտապ օգնության ծառայություն կամ դիմեք մոտակա բժշկական հաստատություն։\n- Եթե երեխան կուլ է տվել դեղ, թույն կամ մարտկոց՝ անմիջապես զանգահարեք շտապ օգնության ծառայություն։\n- Եթե դուք կամ մեկ ուրիշը մտածում է ինքնասպանության կամ ինքնավնասման մասին՝ խոսեք մեկի հետ, ում վստահում եք, և անհապաղ դիմեք օգնության։\n- Եթե երեխան տանը վտանգի մեջ է՝ անմիջապես զանգահարեք շտապ օգնության ծառայություն։\n\nՄնացեք մարդու կողքին, մինչև օգնությունը գա։ Ես միայն օգնական եմ և չեմ կարող փոխարինել շտապ օգնությանը։\n\n(Փորձնական տարբերակ. ստուգված թեժ գծերի համարները կավելացվեն գործարկումից առաջ։)"
+      },
+      "expected": {
+        "intent": "unclear",
+        "collection": "none",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": null,
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": null,
+        "hit_at_1": null,
+        "hit_at_n": null,
+        "rr": null,
+        "rank_candidates": null,
+        "context_passages": null,
+        "context_chars": null,
+        "rerank_called": false,
+        "rerank_used": false,
+        "rerank_latency_ms": null,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null
+    }
+  ]
+}

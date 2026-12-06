@@ -5,6 +5,7 @@
                         --allow------> route --small_talk / about----------> converse -> output_check -> END
                                              --unclear----------------------> clarify  -> output_check -> END
                                              --off_topic / no collection----> off_topic -> END
+                                             --forget_memory----------------> forget_memory -> END
                                              --question + collection--------> analyze
                 analyze  --key fact missing (age-dependent, not asked yet)--> clarify_fact -> END
                          --otherwise--------------------------------------------> retrieve
@@ -36,6 +37,7 @@ from app.chat.ai.nodes.clarify import clarify
 from app.chat.ai.nodes.clarify_fact import clarify_fact, fact_to_ask
 from app.chat.ai.nodes.converse import converse
 from app.chat.ai.nodes.emergency import emergency
+from app.chat.ai.nodes.forget_memory import forget_memory
 from app.chat.ai.nodes.guardrails import guardrails
 from app.chat.ai.nodes.not_covered import not_covered
 from app.chat.ai.nodes.off_topic import off_topic
@@ -62,6 +64,8 @@ def _after_route(state: ChatState) -> str:
         return "converse"
     if intent == "unclear":
         return "clarify"
+    if intent == "forget_memory":
+        return "forget_memory"
     if intent == "question" and state.get("collection"):
         return "analyze"
     return "off_topic"  # off_topic, or a question without a confident collection
@@ -86,6 +90,7 @@ def build_graph() -> CompiledStateGraph:
     builder.add_node("converse", converse)
     builder.add_node("clarify", clarify)
     builder.add_node("off_topic", off_topic)
+    builder.add_node("forget_memory", forget_memory)
     builder.add_node("analyze", analyze)
     builder.add_node("clarify_fact", clarify_fact)
     builder.add_node("retrieve", retrieve)
@@ -98,12 +103,15 @@ def build_graph() -> CompiledStateGraph:
     builder.add_conditional_edges("guardrails", _after_guardrails, ["refuse", "emergency", "route"])
     builder.add_edge("refuse", END)
     builder.add_edge("emergency", END)
-    builder.add_conditional_edges("route", _after_route, ["converse", "clarify", "off_topic", "analyze"])
+    builder.add_conditional_edges(
+        "route", _after_route, ["converse", "clarify", "off_topic", "forget_memory", "analyze"]
+    )
     builder.add_conditional_edges("analyze", _after_analyze, ["clarify_fact", "retrieve"])
     builder.add_edge("clarify_fact", END)
     builder.add_edge("converse", "output_check")
     builder.add_edge("clarify", "output_check")
     builder.add_edge("off_topic", END)
+    builder.add_edge("forget_memory", END)
     builder.add_edge("retrieve", "rerank")
     builder.add_conditional_edges("rerank", _after_rerank, ["answer", "not_covered"])
     builder.add_edge("not_covered", END)

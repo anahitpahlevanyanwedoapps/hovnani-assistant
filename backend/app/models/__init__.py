@@ -5,7 +5,8 @@
 import app.ingestion.models  # noqa: F401
 from app.models.base import Base
 from app.models.chat import Conversation, Message
+from app.models.memory import UserMemory
 from app.models.review import MessageFeedback
 from app.models.user import AccessToken, User
 
-__all__ = ["AccessToken", "Base", "Conversation", "Message", "MessageFeedback", "User"]
+__all__ = ["AccessToken", "Base", "Conversation", "Message", "MessageFeedback", "User", "UserMemory"]

@@ -19,6 +19,12 @@ class ChatState(TypedDict, total=False):
     # that asked for a fact also has "asked_fact": "child_age" | "grade" (see app/chat/ai/facts.py)
     history: list[dict]
     language: Language
+    # the child's age remembered from earlier conversations (app/memory, loaded by the chat router):
+    # {"child_age": 5.2} or {"age_group": "preschool", "age_range": "3–6"}; None = nothing remembered.
+    # Used by `analyze` only when this conversation gives no age (see facts.apply_saved_facts).
+    saved_facts: dict | None
+    # set by `forget_memory`: the user asked to forget the remembered child's age; the chat router clears it
+    forget_memory: bool | None
     # set by `route`: {"intent", "collection", "confidence", "topic", "medical"} (see RouteInfo)
     route: dict | None
     # knowledge collection picked by `route` (a slug from collections.yaml), None = no fitting collection
@@ -59,7 +65,7 @@ class ChatState(TypedDict, total=False):
 
 
 class RouteInfo(TypedDict):
-    intent: Literal["question", "small_talk", "about", "unclear", "off_topic"]
+    intent: Literal["question", "small_talk", "about", "unclear", "off_topic", "forget_memory"]
     collection: str | None
     confidence: float
     topic: str  # short English label, e.g. "toddler sleep"

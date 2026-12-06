@@ -11,6 +11,7 @@ import type {
   SendMessageRequest,
   SendMessageResponse,
   User,
+  UserMemory,
 } from './types';
 
 /** Auth always talks to the real backend; the session is an httpOnly cookie the browser sends by itself. */
@@ -38,8 +39,16 @@ export interface AdminApi {
   markReviewed(messageId: string, note?: string): Promise<ReviewItem>;
 }
 
+/** What the assistant remembers about the signed-in user (the child's age). Always the real backend. */
+export interface MemoryApi {
+  get(): Promise<UserMemory>;
+  /** forget everything remembered (204, also when nothing was saved) */
+  clear(): Promise<void>;
+}
+
 export interface Api {
   auth: AuthApi;
   chat: ChatApi;
   admin: AdminApi;
+  memory: MemoryApi;
 }

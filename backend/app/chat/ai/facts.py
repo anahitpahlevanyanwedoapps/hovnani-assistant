@@ -172,3 +172,48 @@ def apply_fact_reply(analysis: dict, fact_reply: dict | None) -> dict:
     for_fact = {"child_age": ("child_age",), "grade": ("grade",)}.get(fact_reply["fact"], ())
     out["missing_info"] = [m for m in out.get("missing_info") or [] if m not in for_fact]
     return out
+
+
+# ---------- the child's age remembered across conversations (app/memory) ----------
+
+_RANGE_FOR_GROUP = {group: label for label, group in AGE_RANGE_GROUP.items()}
+
+
+def memory_facts(fact_reply: dict | None) -> dict | None:
+    """What to remember after the parent answered the age question: {"child_age": 4.0} or
+    {"age_group": "preschool", "age_range": "3–6"}. None for anything else (ages mentioned in passing,
+    grades). The chat router saves it; the graph never touches the database."""
+    if not fact_reply or fact_reply.get("fact") != "child_age":
+        return None
+    fields = fact_reply.get("fields") or {}
+    if fields.get("child_age") is not None:
+        return {"child_age": float(fields["child_age"])}
+    group = fields.get("age_group")
+    if group in _RANGE_FOR_GROUP:
+        return {"age_group": group, "age_range": _RANGE_FOR_GROUP[group]}
+    return None
+
+
+def apply_saved_facts(analysis: dict, saved: dict | None, language: str = "hy") -> dict:
+    """Fill a missing child age from memory (`saved_facts`, set by the chat router).
+
+    Anything the parent says in THIS conversation wins: when the analysis already has an age or age group
+    (e.g. "my 8-year-old", maybe another child), the saved age is not used. Marks `age_remembered`.
+    """
+    if not saved or fact_given("child_age", analysis):
+        return analysis
+    out = dict(analysis)
+    if saved.get("child_age") is not None:
+        out["child_age"] = saved["child_age"]
+        out["age_group"] = age_group_for(saved["child_age"])
+    elif saved.get("age_group"):
+        out["age_group"] = saved["age_group"]
+        if saved.get("age_range"):
+            years = "years" if language == "en" else "տարեկան"
+            label = f"{saved['age_range']} {years}"
+            out["context"] = [label, *[c for c in out.get("context") or [] if c != label]][:5]
+    else:
+        return analysis
+    out["age_remembered"] = True
+    out["missing_info"] = [m for m in out.get("missing_info") or [] if m != "child_age"]
+    return out

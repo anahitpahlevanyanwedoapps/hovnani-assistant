@@ -4,6 +4,7 @@ import { api, type Conversation, type FeedbackRequest, type Message, type SendMe
 export const chatKeys = {
   conversations: ['conversations'] as const,
   messages: (id: string) => ['messages', id] as const,
+  memory: ['memory'] as const,
 };
 
 export function useConversations() {
@@ -34,6 +35,8 @@ export function useSendMessage() {
         conversation,
         ...prev.filter((c) => c.id !== conversation.id),
       ]);
+      // answering the age question saves the child's age on the server
+      void qc.invalidateQueries({ queryKey: chatKeys.memory });
     },
   });
 }
@@ -59,6 +62,21 @@ export function useDeleteConversation() {
     onSuccess: (_, id) => {
       qc.setQueryData<Conversation[]>(chatKeys.conversations, (prev = []) => prev.filter((c) => c.id !== id));
       qc.removeQueries({ queryKey: chatKeys.messages(id) });
+    },
+  });
+}
+
+/** The child's age the assistant remembers across conversations (null fields = nothing remembered). */
+export function useMemory(enabled = true) {
+  return useQuery({ queryKey: chatKeys.memory, queryFn: () => api.memory.get(), enabled });
+}
+
+export function useClearMemory() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => api.memory.clear(),
+    onSuccess: () => {
+      qc.setQueryData(chatKeys.memory, { childAge: null, ageGroup: null, ageRange: null, savedAt: null });
     },
   });
 }

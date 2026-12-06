@@ -18,7 +18,7 @@ KNOWN_EXPECTED = {
     "asked_for_info", "analysis", "confidence",
 }  # fmt: skip
 ALLOWED = {
-    "intent": {"question", "small_talk", "about", "unclear", "off_topic"},
+    "intent": {"question", "small_talk", "about", "unclear", "off_topic", "forget_memory"},
     "collection": {"parenting", "school", "none"},
     "status": {"answered", "refused", "blocked"},
     "guard": {"allow", "block", "emergency"},
@@ -232,7 +232,7 @@ async def test_real_graph_with_fake_providers() -> None:
         run=1,
     )
     assert result.passed, result.checks
-    assert result.actual["prompt_versions"] == {"guardrails": "v1", "route": "v1", "converse": "v1"}
+    assert result.actual["prompt_versions"] == {"guardrails": "v1", "route": "v2", "converse": "v1"}
 
 
 def test_totals_and_percentile() -> None:

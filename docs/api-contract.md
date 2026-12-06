@@ -63,6 +63,7 @@ Analysis = {                                           // snake_case keys: store
   child_age: number | null, age_group: 'baby' | 'toddler' | 'preschool' | 'school' | 'teen' | null,
   grade: number | null, topic: string, context: string[], already_tried: string[], goal: string | null,
   urgency: 'low' | 'normal' | 'high', age_dependent: boolean, missing_info: string[], search_query: string,
+  age_remembered?: boolean,                            // true when the age came from memory (see Memory)
 }
 SendMessageResponse = { conversation, userMessage, assistantMessage }
 ```
@@ -93,6 +94,31 @@ SendMessageResponse = { conversation, userMessage, assistantMessage }
   `1–4, 5–9, 10–12`.
 - **`analysis`**: what the Assistant understood from the question. It never contains names, city, school name or
   medical history (the analysis is told to leave them out).
+- **Remembered age**: when the parent answers the age question (a chip or a typed age like "4"), the age is saved
+  for that user (see Memory) and used in their next conversations, so they aren't asked again. An age said in the
+  current conversation always wins. Ages mentioned in passing ("my 8-year-old") are used but not saved.
+
+## Memory (session required)
+
+What the Assistant remembers about the signed-in user across conversations. For now only the child's age.
+
+| Method | Path | Body | Success | Errors |
+|---|---|---|---|---|
+| GET | `/users/me/memory` | – | `200 UserMemory` (all fields `null` when nothing is remembered) | 401 |
+| DELETE | `/users/me/memory` | – | `204` (also when nothing was saved) | 401 |
+
+```ts
+UserMemory = {
+  childAge: number | null,   // exact age in years, grown since it was given (saved "4" a year ago -> 5.0); null after 18
+  ageGroup: string | null,   // from a range chip: 'baby' | 'toddler' | 'preschool' | 'school' | 'teen'
+  ageRange: string | null,   // the chip, e.g. "3–6"; a range is forgotten 365 days after it was given
+  savedAt: string | null,    // when the parent gave it (ISO 8601)
+}
+```
+
+Only one of `childAge` / `ageRange` is set. A new age answer replaces the saved one. Deleting the user deletes it.
+The parent can also ask in the chat («Մոռացիր երեխայիս տարիքը», "Forget my child's age"): the router's
+`forget_memory` intent clears the memory like `DELETE`, and the reply is a fixed confirmation (`status: answered`).
 
 ## Feedback (session required)
 

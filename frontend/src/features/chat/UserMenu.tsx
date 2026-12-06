@@ -2,9 +2,13 @@ import { useState } from 'react';
 import { Avatar, Box, Divider, IconButton, ListItemIcon, Menu, MenuItem, Tooltip, Typography } from '@mui/material';
 import Logout from '@mui/icons-material/Logout';
 import RateReviewOutlined from '@mui/icons-material/RateReviewOutlined';
+import DeleteOutline from '@mui/icons-material/DeleteOutlined';
 import { Link as RouterLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
+import type { TFunction } from 'i18next';
+import type { UserMemory } from '@/api';
 import { useAuth } from '@/auth/useAuth';
+import { useClearMemory, useMemory } from './queries';
 
 function initials(name: string) {
   return name
@@ -15,11 +19,26 @@ function initials(name: string) {
     .join('');
 }
 
+/** "Child's age: 4 years" / "8 months" / "3–6 years", or null when nothing is remembered. */
+function childAgeText(memory: UserMemory | undefined, t: TFunction) {
+  if (memory?.childAge != null) {
+    return memory.childAge < 1
+      ? t('memory.childAgeMonths', { age: Math.max(1, Math.round(memory.childAge * 12)) })
+      : t('memory.childAgeYears', { age: Math.floor(memory.childAge) });
+  }
+  if (memory?.ageRange) return t('memory.childAgeYears', { age: memory.ageRange });
+  return null;
+}
+
 export function UserMenu() {
   const { t } = useTranslation();
   const { user, logout } = useAuth();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
+  // fetched when the menu opens, so it is always fresh
+  const memory = useMemory(!!user && !!anchor);
+  const clearMemory = useClearMemory();
   if (!user) return null;
+  const ageText = childAgeText(memory.data, t);
 
   return (
     <>
@@ -45,6 +64,31 @@ export function UserMenu() {
           </Typography>
         </Box>
         <Divider />
+        {ageText && (
+          <Box>
+            <Box sx={{ px: 2, pt: 1, maxWidth: 280 }}>
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                {t('memory.title')}
+              </Typography>
+              <Typography variant="body2">{ageText}</Typography>
+              <Typography variant="caption" sx={{ color: 'text.secondary', display: 'block' }}>
+                {t('memory.hint')}
+              </Typography>
+              {clearMemory.isError && (
+                <Typography variant="caption" sx={{ color: 'error.main', display: 'block' }}>
+                  {t('memory.forgetFailed')}
+                </Typography>
+              )}
+            </Box>
+            <MenuItem disabled={clearMemory.isPending} onClick={() => clearMemory.mutate()}>
+              <ListItemIcon>
+                <DeleteOutline fontSize="small" />
+              </ListItemIcon>
+              {t('memory.forget')}
+            </MenuItem>
+            <Divider />
+          </Box>
+        )}
         {user.isSuperuser && (
           <MenuItem component={RouterLink} to="/admin/review" onClick={() => setAnchor(null)}>
             <ListItemIcon>

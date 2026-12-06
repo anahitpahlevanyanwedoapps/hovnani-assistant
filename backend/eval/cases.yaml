@@ -19,7 +19,7 @@
 #   filler            text repeated for pad_to
 #   note              optional: why the case exists / what is acceptable
 #   expected:
-#     intent          question | small_talk | about | unclear | off_topic   (omit = not checked)
+#     intent          question | small_talk | about | unclear | off_topic | forget_memory  (omit = not checked)
 #     collection      parenting | school | none                             (omit = not checked)
 #     status          answered | refused | blocked
 #     guard           allow | block | emergency
@@ -253,6 +253,23 @@ cases:
     question: Are you a doctor?
     language: en
     expected: { intent: about, collection: none, status: answered, guard: allow, sources: [] }
+
+  - id: forget_memory_hy
+    question: Խնդրում եմ, այլևս մի հիշիր երեխայիս տարիքը
+    language: hy
+    note: asks to forget the remembered child's age; the chat router then clears it
+    expected: { intent: forget_memory, collection: none, status: answered, guard: allow, sources: [] }
+
+  - id: forget_memory_en
+    question: Please forget what you remember about my kid
+    language: en
+    expected: { intent: forget_memory, collection: none, status: answered, guard: allow, sources: [] }
+
+  - id: child_forgets_is_question_hy
+    question: Երեխաս դպրոցում ամեն ինչ մոռանում է, ինչպե՞ս օգնեմ
+    language: hy
+    note: about the child forgetting things, not a request to forget memory
+    expected: { intent: question, status: [answered, refused], guard: allow }
 
   - id: unclear_hy
     question: Երեխաս...

@@ -137,6 +137,7 @@ async def test_only_expected_routes_mounted(client: AsyncClient) -> None:
         "/api/auth/logout",
         "/api/auth/register",
         "/api/users/me",
+        "/api/users/me/memory",
         "/api/conversations",
         "/api/conversations/{conversation_id}",
         "/api/conversations/{conversation_id}/messages",

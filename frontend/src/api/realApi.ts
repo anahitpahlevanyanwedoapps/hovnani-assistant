@@ -8,6 +8,7 @@ import type {
   ReviewPage,
   SendMessageResponse,
   User,
+  UserMemory,
 } from './types';
 
 const enc = encodeURIComponent;
@@ -35,5 +36,9 @@ export const realApi: Api = {
     listReview: ({ status, flag, page }) =>
       api.get<ReviewPage>('/admin/review', { params: { status, page, ...(flag ? { flag } : {}) } }),
     markReviewed: (id, note) => api.post<ReviewItem>(`/admin/review/${enc(id)}`, note ? { note } : {}),
+  },
+  memory: {
+    get: () => api.get<UserMemory>('/users/me/memory'),
+    clear: () => api.delete('/users/me/memory'),
   },
 };

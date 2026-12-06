@@ -53,6 +53,24 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-06 — code change: the child's age is remembered across conversations
+
+- **What changed and why:** when a parent answers the age question (a chip or a typed age), the chat router
+  saves it in the new `user_memory` table ([api-contract.md](api-contract.md), Memory) and passes it to the graph
+  as `saved_facts` in the user's later conversations. `analyze` uses it only when the current conversation gives
+  no age (`facts.apply_saved_facts`). Then `clarify_fact` doesn't ask again, and the answer prompt's situation
+  block says the age is remembered. An exact age grows with time; a range expires after 365 days. The graph still
+  never touches the database. No prompt file changed.
+- **Default:** with nothing saved (`saved_facts` = None) the graph behaves exactly as before. The evaluation never
+  passes `saved_facts`, so it runs the old path.
+- **Results:** `uv run pytest`: 458 passed (13 new in `tests/test_memory.py`). Evaluation
+  `eval/results/2026-12-05_2235_6a69421.md`: 51/56 (91.1%), 0 errors, 31 retried after throttling. The 5 failures
+  are outside the memory path: `unclear_hy` (the emergency check flags a vague message, known issue 1 of the
+  baseline), `not_covered_divorce` / `not_covered_final_exams` (known issue 2; now they ask for the age or grade
+  first), `fall_asleep_alone` (cited p.1 + another guide instead of p.2) and `teen_phone_tried_hy` (confidence).
+  No earlier full run at the previous commit exists for a strict before / after comparison.
+- **Decision:** kept.
+
 ### 2026-12-05 — code change: chat AI moved into app/chat/ai, page fallback for pre-chunked files
 
 - **What changed and why:** a modular layout. `app/ai/` moved to `app/chat/ai/` and `app/knowledge/kb.py` +

@@ -10,10 +10,12 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from app.auth.backend import current_active_user
 from app.chat import store
 from app.chat.ai.confidence import compute_confidence
+from app.chat.ai.facts import memory_facts
 from app.chat.ai.graph import graph
 from app.chat.ai.state import needs_review
 from app.chat.schemas import ConversationOut, MessageOut, SendMessageIn, SendMessageOut
 from app.core.db import get_async_session, get_session_maker
+from app.memory import store as memory_store
 from app.models import Message, User
 
 log = logging.getLogger(__name__)
@@ -69,7 +71,7 @@ async def send_message(
     user: User = Depends(current_active_user),
     sessions: async_sessionmaker[AsyncSession] = Depends(get_session_maker),
 ):
-    """Save the question, run the AI graph, save the answer.
+    """Save the question, run the AI graph, save the answer (and the child's age, if the parent gave it).
 
     SQLite allows one writer at a time, so no session stays open while the model is thinking:
     (1) short session: save the question, (2) no session: run the graph, (3) short session: save the answer.
@@ -88,12 +90,21 @@ async def send_message(
             history = await store.recent_history(session, conversation.id)
             created = False
         user_message = store.add_message(session, conversation, "user", body.content)
+        # the child's age remembered from earlier conversations (None = nothing usable)
+        saved_facts = await memory_store.get_facts(session, user.id)
         await session.commit()
 
     # (2) run the graph without holding a database session
     try:
         result = await asyncio.wait_for(
-            graph.ainvoke({"question": body.content, "history": history, "language": body.language}),
+            graph.ainvoke(
+                {
+                    "question": body.content,
+                    "history": history,
+                    "language": body.language,
+                    "saved_facts": saved_facts,
+                }
+            ),
             timeout=ANSWER_TIMEOUT_SECONDS,
         )
     except asyncio.CancelledError:
@@ -137,6 +148,11 @@ async def send_message(
             review_flags=flags,
             needs_review=needs_review(flags),
         )
+        # the parent asked in the chat to forget the age, or just answered the age question
+        if result.get("forget_memory"):
+            await memory_store.clear_memory(session, user.id)
+        elif remembered := memory_facts(result.get("fact_reply")):
+            await memory_store.save_child_age(session, user.id, remembered)
         await session.commit()
     if flags:
         log.info("Answer saved with review flags %s", flags)

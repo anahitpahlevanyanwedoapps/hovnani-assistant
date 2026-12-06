@@ -24,7 +24,7 @@ from typing import Any, Literal
 from langchain_core.messages import HumanMessage, SystemMessage
 from pydantic import BaseModel, Field, field_validator, model_validator
 
-from app.chat.ai.facts import age_group_for, apply_fact_reply, find_age, find_grade
+from app.chat.ai.facts import age_group_for, apply_fact_reply, apply_saved_facts, find_age, find_grade
 from app.chat.ai.prompt_files import load_prompt, prompt_version
 from app.chat.ai.state import ChatState
 from app.core.settings import get_settings
@@ -128,10 +128,13 @@ async def analyze(state: ChatState) -> ChatState:
     if not result.search_query:
         result.search_query = question
     analysis = apply_fact_reply(result.model_dump(), fact_reply)
+    # the age remembered from an earlier conversation, only if this conversation gives none
+    analysis = apply_saved_facts(analysis, state.get("saved_facts"), state.get("language", "hy"))
     log.info(
-        "analyze: age=%s group=%s grade=%s urgency=%s age_dependent=%s missing=%s",
+        "analyze: age=%s group=%s remembered=%s grade=%s urgency=%s age_dependent=%s missing=%s",
         analysis["child_age"],
         analysis["age_group"],
+        bool(analysis.get("age_remembered")),
         analysis["grade"],
         analysis["urgency"],
         analysis["age_dependent"],

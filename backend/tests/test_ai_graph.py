@@ -103,4 +103,5 @@ def test_graph_has_expected_nodes() -> None:
         "converse",
         "clarify",
         "off_topic",
+        "forget_memory",
     }

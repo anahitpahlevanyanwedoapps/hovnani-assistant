@@ -16,6 +16,17 @@ export interface User {
   createdAt: string;
 }
 
+/**
+ * GET /api/users/me/memory: what the assistant remembers across conversations (only the child's age).
+ * Either an exact age (grown since it was given, in years) or a range chip ("3–6"); all null when nothing.
+ */
+export interface UserMemory {
+  childAge: number | null;
+  ageGroup: string | null;
+  ageRange: string | null;
+  savedAt: string | null;
+}
+
 /** POST /api/auth/register (JSON). */
 export interface RegisterRequest {
   name: string;
