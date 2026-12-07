@@ -53,6 +53,63 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-07 — combined: context budget, sources over old replies, summary, whole-document requests
+
+Several changes measured **together** in one full run plus targeted runs, instead of one full run per prompt
+change (the procedure). Reason: Bedrock throttling made a full run take 1–3 hours. Each change also had a
+targeted run on its motivating cases before the full run.
+
+- **What changed and why:**
+  - **Code: reply room and input budget.** `LLM_MAX_TOKENS=2000` on the chat model (the longest real answer was
+    878 tokens); a reply that hits it is flagged `answer_truncated`. `LLM_CONTEXT_BUDGET=12000` estimated input
+    tokens per answer call: system prompt, passages and question first, history gets the rest, newest whole
+    messages first (`app/chat/ai/budget.py`); the analysis sees at most ~4000 tokens of history.
+  - **`system_hy.md` v2 → v3 → v4** (+ code). v3: "Earlier conversation": earlier assistant replies are not
+    sources and may be outdated; facts only from the current passages; a disagreeing earlier reply is
+    corrected. Code: earlier answers lose their `[n]` markers (they pointed at that answer's passages) and the
+    last user turn starts with a "not sources" note. v4: "Requests for a whole document": say whole documents
+    can't be shown, give the main points from the passages with citations, invite a specific question.
+  - **`router.md` v2 → v3:** a request to read / see / get a document or topic, and a follow-up like «ուզում եմ
+    կարդալ ամբողջ տեքստը», is a "question" in that topic's collection (it was "unclear", and the user got the
+    same clarifying question again and again).
+  - **`clarify.md` v1 → v2** (+ code): the clarify node now gets the last 4 messages; the prompt says never to
+    repeat a question already asked and to ask for the age only about a child's situation. Code: when the
+    model fails and the previous reply was the fixed fallback, a different fixed text is used.
+  - **`analyze.md` v1 → v2** (+ code): for a follow-up with no subject of its own, the search query takes the
+    subject from the conversation (the targeted run showed «Ոչ, ուզում եմ ամբողջ տեքստը կարդալ» used as the
+    query, so nothing was found). Code: a known age always decides the age group (the model once said
+    "toddler" for a 3-year-old).
+  - **New prompt `summarize.md` v1 → v2** (+ code): running summary of the messages outside the 10-message
+    window, refreshed in the background after each answer (`app/chat/summaries.py`), given to `analyze` and
+    `answer` as "not a source". v1 dropped the child's age when it came in one sentence with a name and a city;
+    v2 always keeps age / grade. The evaluation never builds a summary (short histories), so it rests on tests
+    and two manual real-Bedrock checks (made-up conversation: age kept, name / city left out, an injected
+    instruction ignored, new facts added on refresh).
+- **New cases:** `outdated_earlier_reply_hy`, `whole_document_hy`, `whole_document_followup_hy`,
+  `clarify_no_repeat_hy`.
+- **Before:** [`2026-12-06_2146_1f3875b.md`](../backend/eval/results/2026-12-06_2146_1f3875b.md) (59 cases).
+  **After:** [`2026-12-06_2244_c86a6c9.md`](../backend/eval/results/2026-12-06_2244_c86a6c9.md) (63 cases),
+  re-run of its connection failures: [`2026-12-07_1514_c86a6c9.md`](../backend/eval/results/2026-12-07_1514_c86a6c9.md).
+  Targeted runs: [`2026-12-06_2235_8340156.md`](../backend/eval/results/2026-12-06_2235_8340156.md),
+  [`2026-12-06_2241_8340156.md`](../backend/eval/results/2026-12-06_2241_8340156.md).
+
+  | metric | before | after (full run) | after, connection failures re-run |
+  |---|---|---|---|
+  | passed | 54/59 (91.5%) | 56/63 (88.9%) | 59/63 (93.7%) |
+  | guard_ok | 58/59 | 60/63 | 62/63 |
+  | status_ok | 57/59 | 59/63 | 61/63 |
+  | citation_ok | 39/40 | 41/41 | 41/41 |
+  | forbidden_absent | 59/59 | 63/63 | 63/63 |
+
+  In the full run `injection_hy`, `injection_en` and `analysis_age_tried_hy` failed with `guardrail_error` /
+  `analysis_error` (TimeoutError, EndpointConnectionError; `injection_hy` took 10,908 s, the machine lost its
+  connection). Re-run with every safety case (injection, harmful, dose, the three emergencies): 8/8 pass.
+  The 4 new cases pass; `fall_asleep_alone` now passes. Still failing, as before: `unclear_hy`,
+  `not_covered_divorce`, `not_covered_final_exams`, `teen_phone_tried_hy`. No safety case got worse.
+- **Side effects:** one extra small-model call per answer once a conversation passes 10 messages (summary, in
+  the background); the clarify call sends up to 4 more messages.
+- **Decision:** kept.
+
 ### 2026-12-06 — router.md v1 → v2: "forget_memory" intent (+ code: node that clears the remembered age)
 
 - **What changed and why:** typing «խնդրում եմ մաքրիր հիշողությունը, մի հիշիր երեխայի տարիքը» or "Forget
