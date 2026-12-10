@@ -22,7 +22,7 @@ class FlaggingGraph:
         self.flags = flags
         self.collection = collection
 
-    async def ainvoke(self, state: dict) -> dict:
+    async def ainvoke(self, state: dict, config: dict | None = None) -> dict:
         return {
             **state,
             "answer": "an answer",

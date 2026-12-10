@@ -2,11 +2,13 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # RERANK_MODEL_ARN when empty (Cohere Rerank 3.5 in AWS_REGION)
 DEFAULT_RERANK_MODEL_ARN = "arn:aws:bedrock:{region}::foundation-model/cohere.rerank-v3-5:0"
+# the first admin's password protects every conversation's review data: longer than a normal user's (8)
+ADMIN_PASSWORD_MIN_LENGTH = 12
 
 
 class Settings(BaseSettings):
@@ -25,6 +27,27 @@ class Settings(BaseSettings):
     # true behind HTTPS (production); false for http://localhost
     cookie_secure: bool = False
     database_url: str = "sqlite+aiosqlite:///./data/assistant.db"
+
+    # --- First admin (app/auth/bootstrap.py) ---
+    # When ADMIN_EMAIL is set, startup makes sure this account exists and is an admin (superuser): created
+    # with ADMIN_PASSWORD if missing, or made admin if it exists. An existing password is NEVER changed, so
+    # changing ADMIN_PASSWORD later has no effect on an account that already exists. Empty = do nothing.
+    admin_email: str = ""
+    admin_password: SecretStr = SecretStr("")
+    admin_name: str = Field(default="Admin", min_length=1, max_length=80)
+
+    # --- Observability (app/observability, docs/observability.md) ---
+    # "text" = readable lines (development); "json" = one JSON object per line (production, CloudWatch)
+    log_format: Literal["text", "json"] = "text"
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    # Estimated cost: USD per 1M tokens as [input, output], keyed by a part of the model id (the longest key
+    # contained in the id wins, so "claude-haiku-4-5" matches "us.anthropic.claude-haiku-4-5-20251001-v1:0").
+    # Defaults are Anthropic list prices; check the Bedrock price page for your region and set them as JSON:
+    #   LLM_PRICES={"claude-haiku-4-5": [1.0, 5.0]}
+    # A model with no price gets cost "unknown" (tokens are still recorded).
+    llm_prices: dict[str, tuple[float, float]] = {"claude-haiku-4-5": (1.0, 5.0)}
+    # traces older than this are deleted (checked when a new trace is saved)
+    trace_retention_days: int = Field(default=30, ge=1, le=3650)
 
     # --- AI (app/chat/ai) ---
     # "fake" = canned streaming answer, no network or AWS needed; "bedrock" = AWS Bedrock (Converse API)
@@ -130,6 +153,14 @@ class Settings(BaseSettings):
     @model_validator(mode="after")
     def _check_aws_settings(self) -> "Settings":
         """Fail at startup with a clear message instead of on the first chat message."""
+        if self.admin_email:
+            if "@" not in self.admin_email:
+                raise ValueError("ADMIN_EMAIL must be an email address")
+            if len(self.admin_password.get_secret_value()) < ADMIN_PASSWORD_MIN_LENGTH:
+                raise ValueError(
+                    f"ADMIN_EMAIL is set, so ADMIN_PASSWORD must be at least {ADMIN_PASSWORD_MIN_LENGTH} "
+                    'characters (generate one: python -c "import secrets; print(secrets.token_urlsafe(18))")'
+                )
         if self.guardrail_provider == "bedrock":
             if not self.bedrock_guardrail_id:
                 raise ValueError("GUARDRAIL_PROVIDER=bedrock needs BEDROCK_GUARDRAIL_ID")

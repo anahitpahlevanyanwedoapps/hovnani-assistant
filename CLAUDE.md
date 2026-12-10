@@ -32,7 +32,8 @@ Before saying a change is done, run the relevant lint, typecheck and tests, and 
   re-exported from `app/models/__init__.py`), and one package per feature, keeping everything for it together:
   `app/auth/` (`schemas`, `manager`, `backend`, `router`), `app/chat/` (HTTP + `ai/`: the LangGraph graph, nodes,
   prompts and `ai/knowledge/` Knowledge Base search), `app/review/`, `app/ingestion/` (`api/` receives documents,
-  `pipeline/` turns them into Knowledge Base chunks). `app/knowledge/` holds what several features share: the
+  `pipeline/` turns them into Knowledge Base chunks), `app/observability/` (request id, logs, graph traces via a
+  LangChain callback, admin `/api/admin/traces`; no user text in traces, see `docs/observability.md`). `app/knowledge/` holds what several features share: the
   collections (`collections.yaml`). New features follow the same shape. Small endpoints like `app/health.py` are
   single modules.
 - All routers are mounted under the `/api` prefix in `app/main.py`.

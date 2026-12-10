@@ -23,7 +23,7 @@ class SpyGraph:
         self.inputs: list[dict] = []
         self.error = error
 
-    async def ainvoke(self, state: dict) -> dict:
+    async def ainvoke(self, state: dict, config: dict | None = None) -> dict:
         self.inputs.append(state)
         if self.error:
             raise self.error

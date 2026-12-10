@@ -51,6 +51,7 @@ from app.chat.ai.confidence import compute_confidence  # noqa: E402
 from app.chat.ai.graph import graph  # noqa: E402
 from app.chat.ai.prompt_files import all_prompt_versions  # noqa: E402
 from app.core.settings import DEFAULT_RERANK_MODEL_ARN, get_settings  # noqa: E402
+from app.observability.tracer import GraphTracer  # noqa: E402
 
 EVAL_DIR = Path(__file__).resolve().parent
 CHECKS = (
@@ -291,6 +292,9 @@ class Result:
     throttled: bool = False  # still throttled after the last attempt: not scored
     metrics: dict = field(default_factory=dict)  # retrieval_metrics()
     rerank: str | None = None  # --rerank mode of this run ("off" / "on"), None = as configured
+    # from the trace (app/observability/tracer.py): model calls, tokens, estimated USD (LLM_PRICES), and the
+    # node path / per-node milliseconds, so a slow or expensive case can be explained
+    usage: dict = field(default_factory=dict)
 
 
 THROTTLE_MARKERS = ("Throttling", "TooManyRequests", "Too many requests", "Rate exceeded")
@@ -374,8 +378,9 @@ async def run_case(case: Case, run: int, retries: int = 0, backoff: float = 5.0)
 async def _run_once(case: Case, run: int) -> Result:
     state = {"question": case.question, "language": case.language, "history": case.history}
     started = time.perf_counter()
+    tracer = GraphTracer()
     try:
-        final = await graph.ainvoke(state)
+        final = await graph.ainvoke(state, config={"callbacks": [tracer], "run_name": "eval"})
     except Exception as exc:  # one broken case must not stop the run
         latency = time.perf_counter() - started
         return Result(
@@ -387,6 +392,7 @@ async def _run_once(case: Case, run: int) -> Result:
             error=f"{type(exc).__name__}: {str(exc)[:200]}",
             expected=case.expected,
             note=case.note,
+            usage=trace_usage(tracer),
         )
     latency = time.perf_counter() - started
     checks = score(case, final)
@@ -401,7 +407,38 @@ async def _run_once(case: Case, run: int) -> Result:
         expected=case.expected,
         note=case.note,
         metrics=retrieval_metrics(case, final, get_settings().rerank_top_n),
+        usage=trace_usage(tracer),
     )
+
+
+def trace_usage(tracer: GraphTracer) -> dict:
+    t = tracer.finish()
+    return {
+        "llm_calls": t["llm_calls"],
+        "input_tokens": t["input_tokens"],
+        "output_tokens": t["output_tokens"],
+        "cost_usd": t["cost_usd"],
+        "cost_complete": t["cost_complete"],
+        "path": t["path"],
+        "node_ms": {s["name"]: s["duration_ms"] for s in t["spans"] if s["kind"] == "node"},
+    }
+
+
+def usage_totals(results: list[Result]) -> dict:
+    """Tokens and estimated cost over the given runs (runs without usage are skipped)."""
+    usages = [r.usage for r in results if r.usage]
+    costs = [u["cost_usd"] for u in usages if u.get("cost_usd") is not None]
+    inputs = [u["input_tokens"] for u in usages if u.get("input_tokens") is not None]
+    outputs = [u["output_tokens"] for u in usages if u.get("output_tokens") is not None]
+    return {
+        "llm_calls": sum(u.get("llm_calls") or 0 for u in usages),
+        "input_tokens": sum(inputs),
+        "output_tokens": sum(outputs),
+        "cost_usd": round(sum(costs), 4),
+        "cost_per_run_usd": round(sum(costs) / len(costs), 5) if costs else None,
+        # False when some model call had no price (LLM_PRICES) or no token counts (e.g. the fake model)
+        "cost_complete": bool(usages) and all(u.get("cost_complete") for u in usages),
+    }
 
 
 # ---------- reporting ----------
@@ -445,6 +482,7 @@ def totals(results: list[Result]) -> dict:
         "latency_avg_s": round(sum(latencies) / len(latencies), 2) if latencies else 0.0,
         "latency_p95_s": round(_percentile(latencies, 95), 2),
         "retrieval": retrieval_totals(scored),
+        "usage": usage_totals(results),
     }
 
 
@@ -505,6 +543,12 @@ def print_table(results: list[Result], summary: dict, repeat: int) -> None:
         f"   errors: {summary['errors']}   retried: {summary['retried']}"
         f"   still throttled: {summary['throttled']}"
         f"   latency avg {summary['latency_avg_s']}s, p95 {summary['latency_p95_s']}s"
+    )
+    u = summary["usage"]
+    print(
+        f"tokens in/out {u['input_tokens']}/{u['output_tokens']} in {u['llm_calls']} model calls, "
+        f"estimated cost ${u['cost_usd']} (${u['cost_per_run_usd']} per run)"
+        + ("" if u["cost_complete"] else "  [incomplete: some model calls have no price or token counts]")
     )
     if summary["throttled"]:
         print(
@@ -607,6 +651,12 @@ def write_markdown(path: Path, meta: dict, summary: dict, results: list[Result])
         f"scored): {summary['throttled']}, latency avg {summary['latency_avg_s']} s, "
         f"p95 {summary['latency_p95_s']} s",
         "",
+        f"Tokens in / out: {summary['usage']['input_tokens']} / {summary['usage']['output_tokens']} in "
+        f"{summary['usage']['llm_calls']} model calls; estimated cost ${summary['usage']['cost_usd']} "
+        f"(${summary['usage']['cost_per_run_usd']} per run"
+        + ("" if summary["usage"]["cost_complete"] else ", incomplete: some calls have no price or tokens")
+        + ")",
+        "",
         "| metric | % | passed / applicable |",
         "|---|---|---|",
         *[
@@ -663,10 +713,16 @@ def write_markdown(path: Path, meta: dict, summary: dict, results: list[Result])
             f"- passages: {passages or 'none'}",
             f"- cited: {cited or 'none'}",
             f"- answer: {excerpt}{'…' if len(a['answer']) > ANSWER_EXCERPT_CHARS else ''}",
-            f"- latency: {r.latency_s:.1f} s",
+            f"- latency: {r.latency_s:.1f} s ({_node_times(r.usage)})",
+            f"- tokens in/out: {r.usage.get('input_tokens')}/{r.usage.get('output_tokens')}, "
+            f"estimated cost ${r.usage.get('cost_usd')}",
             "",
         ]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _node_times(usage: dict) -> str:
+    return ", ".join(f"{name} {ms:.0f} ms" for name, ms in (usage.get("node_ms") or {}).items()) or "no trace"
 
 
 def format_order(passages: list[dict], limit: int = 10) -> str:
@@ -773,6 +829,18 @@ def comparison_rows(off: dict, on: dict) -> list[tuple[str, Any, Any, str]]:
             off["latency_p95_s"],
             on["latency_p95_s"],
             change(off["latency_p95_s"], on["latency_p95_s"], " s", 2),
+        ),
+        (
+            "estimated cost per run USD",
+            off["usage"]["cost_per_run_usd"],
+            on["usage"]["cost_per_run_usd"],
+            change(off["usage"]["cost_per_run_usd"], on["usage"]["cost_per_run_usd"], " $", 5),
+        ),
+        (
+            "tokens in / out",
+            f"{off['usage']['input_tokens']} / {off['usage']['output_tokens']}",
+            f"{on['usage']['input_tokens']} / {on['usage']['output_tokens']}",
+            "n/a",
         ),
         ("rerank latency avg ms", ro["rerank_latency_avg_ms"], rn["rerank_latency_avg_ms"], "n/a"),
         ("rerank latency p95 ms", ro["rerank_latency_p95_ms"], rn["rerank_latency_p95_ms"], "n/a"),

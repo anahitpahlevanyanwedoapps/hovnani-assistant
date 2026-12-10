@@ -60,6 +60,9 @@ class ReviewItem(CamelModel):
     reviewed_by: uuid.UUID | None
     review_note: str | None
     feedback: ReviewFeedback | None
+    # the trace of the request that produced this answer (GET /api/admin/traces/{id}); None for answers
+    # saved before tracing existed or when saving the trace failed
+    trace_id: uuid.UUID | None = None
 
 
 class ReviewPage(CamelModel):

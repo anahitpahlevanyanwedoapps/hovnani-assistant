@@ -161,8 +161,53 @@ ReviewItem = {
   flags: ReviewFlag[], needsReview: boolean,
   reviewedAt: string | null, reviewedBy: string | null, reviewNote: string | null,
   feedback: { rating, comment: string | null, createdAt } | null,
+  traceId: string | null,                  // its trace (GET /admin/traces/{traceId}); null for older answers
 }
 ReviewPage = { items: ReviewItem[], total, page, pageSize }
+```
+
+## Admin traces (superuser only)
+
+Every chat request is traced: which graph steps ran, how long each took, model calls with tokens and estimated
+cost, and a safe summary of each step's decision. **No user text, answer or passage text is in a trace.** Same
+access rules as the review endpoints (403 / 401). See [observability.md](observability.md).
+
+Every API response carries an **`X-Request-ID`** header (the client's own `X-Request-ID` is kept when it is
+8–64 characters of `A-Z a-z 0-9 . _ -`, otherwise a new id is made). The same id is on the server's log lines
+and in the trace, so a user or the frontend can quote it.
+
+| Method | Path | Query | Success |
+|---|---|---|---|
+| GET | `/admin/traces` | `?outcome=ok\|error\|timeout\|cancelled\|problem`, `&flag=<ReviewFlag>`, `&minMs=<int>`, `&requestId=<id>`, `&messageId=<uuid>`, `&page=1…` | `TracePage` (50 per page, newest first) |
+| GET | `/admin/traces/{id}` | – | `TraceDetail`; 404 if unknown |
+
+- `outcome=problem`: not `ok`, or any flag containing `error` or `fallback`. Unknown values answer 422.
+- Traces older than `TRACE_RETENTION_DAYS` (default 30) are deleted.
+
+```ts
+TraceSummary = {
+  id, requestId, createdAt, userId: string | null, conversationId: string | null,
+  messageId: string | null,                // the saved answer; null when the request failed
+  outcome: 'ok' | 'error' | 'timeout' | 'cancelled',
+  errorCode: 'llm_unavailable' | 'llm_timeout' | null,
+  status: 'answered' | 'refused' | 'blocked' | null, routeIntent: string | null, collection: string | null,
+  path: string[],                          // graph nodes in order, e.g. ["guardrails", "route", …, "output_check"]
+  reviewFlags: ReviewFlag[], models: string[], llmCalls: number,
+  inputTokens: number | null, outputTokens: number | null,
+  costUsd: number | null,                  // estimated from LLM_PRICES
+  costComplete: boolean,                   // false: some model call had no price or no token counts
+  durationMs: number,
+}
+TraceDetail = TraceSummary & { promptVersions: Record<string, string>, spans: Span[] }
+// span keys are snake_case (stored JSON, passed through)
+Span = {
+  id: number, parent: number | null, kind: 'node' | 'llm', name: string,  // "answer", "answer.llm"
+  start_ms: number, duration_ms: number | null,                           // from the start of the request
+  status: 'ok' | 'error' | 'cancelled', error: string | null,             // exception type only
+  // node: flags: ReviewFlag[], details: {guard?, route?, analysis?, passages?, rerank?, context?, cited_ids?, …}
+  // llm:  node, model, input_tokens, output_tokens, cost_usd, stop_reason
+}
+TracePage = { items: TraceSummary[], total, page, pageSize }
 ```
 
 ## Health

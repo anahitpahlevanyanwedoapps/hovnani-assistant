@@ -38,6 +38,8 @@ tag: `git tag v1.4.0 && git push origin v1.4.0` → checks, images to ECR, deplo
 Validation commands (in `backend/`): `uv run pytest` (tests, never call AWS) ·
 `uv run python eval/run_eval.py` (evaluation with the configured providers) ·
 `uv run python -m app.cli make-admin <email>` (lets a user open `/admin/review` to review flagged answers).
+The first admin can also be created automatically: set `ADMIN_EMAIL` and `ADMIN_PASSWORD` (12+ characters) in
+`backend/.env` (production: the `BACKEND_ENV` secret), and every startup creates that account if it is missing.
 
 ## Run the frontend (no backend needed)
 

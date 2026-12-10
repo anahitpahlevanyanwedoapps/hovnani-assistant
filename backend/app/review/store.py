@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.chat.ai.state import needs_review
 from app.models import Conversation, Message, MessageFeedback
+from app.observability.store import trace_ids_for_messages
 from app.review.schemas import ReviewFeedback, ReviewItem
 
 ReviewStatus = Literal["open", "reviewed"]
@@ -105,7 +106,11 @@ async def list_review(
     if ids:
         for f in await session.scalars(select(MessageFeedback).where(MessageFeedback.message_id.in_(ids))):
             feedback[f.message_id] = f  # only the conversation owner can rate, so at most one per message
-    items = [await _to_item(session, message, user_id, feedback.get(message.id)) for message, user_id in rows]
+    traces = await trace_ids_for_messages(session, ids)
+    items = [
+        await _to_item(session, message, user_id, feedback.get(message.id), traces.get(message.id))
+        for message, user_id in rows
+    ]
     return items, total or 0
 
 
@@ -121,7 +126,8 @@ async def get_review_item(session: AsyncSession, message_id: uuid.UUID) -> Revie
         return None
     message, user_id = row
     feedback = await session.scalar(select(MessageFeedback).where(MessageFeedback.message_id == message.id))
-    return await _to_item(session, message, user_id, feedback)
+    traces = await trace_ids_for_messages(session, [message.id])
+    return await _to_item(session, message, user_id, feedback, traces.get(message.id))
 
 
 async def mark_reviewed(
@@ -139,7 +145,11 @@ async def mark_reviewed(
 
 
 async def _to_item(
-    session: AsyncSession, message: Message, user_id: uuid.UUID, feedback: MessageFeedback | None
+    session: AsyncSession,
+    message: Message,
+    user_id: uuid.UUID,
+    feedback: MessageFeedback | None,
+    trace_id: uuid.UUID | None = None,
 ) -> ReviewItem:
     question = await session.scalar(
         select(Message.content)
@@ -168,4 +178,5 @@ async def _to_item(
         reviewed_by=message.reviewed_by,
         review_note=message.review_note,
         feedback=ReviewFeedback.model_validate(feedback) if feedback else None,
+        trace_id=trace_id,
     )

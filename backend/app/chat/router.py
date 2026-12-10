@@ -17,6 +17,9 @@ from app.chat.schemas import ConversationOut, MessageOut, SendMessageIn, SendMes
 from app.core.db import get_async_session, get_session_maker
 from app.memory import store as memory_store
 from app.models import Message, User
+from app.observability.context import get_request_id, new_request_id
+from app.observability.store import Outcome, build_trace, save_trace
+from app.observability.tracer import GraphTracer
 
 log = logging.getLogger(__name__)
 
@@ -98,7 +101,24 @@ async def send_message(
         summary = conversation.summary
         await session.commit()
 
-    # (2) run the graph without holding a database session
+    # (2) run the graph without holding a database session; the tracer records every step (no user text)
+    tracer = GraphTracer()
+    request_id = get_request_id() or new_request_id()
+
+    async def save_failed_trace(outcome: Outcome, error_code: str | None) -> None:
+        # the question was removed again, and with it the conversation if this request created it
+        trace = build_trace(
+            tracer.finish(),
+            None,
+            request_id=request_id,
+            user_id=user.id,
+            conversation_id=None if created else conversation.id,
+            message_id=None,
+            outcome=outcome,
+            error_code=error_code,
+        )
+        await save_trace(sessions, trace)
+
     try:
         result = await asyncio.wait_for(
             graph.ainvoke(
@@ -108,7 +128,8 @@ async def send_message(
                     "language": body.language,
                     "saved_facts": saved_facts,
                     "summary": summary,
-                }
+                },
+                config={"callbacks": [tracer], "run_name": "chat"},
             ),
             timeout=ANSWER_TIMEOUT_SECONDS,
         )
@@ -116,11 +137,13 @@ async def send_message(
         # the request was cancelled (e.g. server shutdown / client gone): don't keep a question without answer
         log.info("Answer cancelled; question not saved")
         await _undo_question(sessions, user.id, conversation.id, user_message.id, created)
+        await save_failed_trace("cancelled", None)
         raise
     except Exception as exc:
         await _undo_question(sessions, user.id, conversation.id, user_message.id, created)
         if isinstance(exc, TimeoutError):
             log.warning("Answer took longer than %ss; question not saved", ANSWER_TIMEOUT_SECONDS)
+            await save_failed_trace("timeout", "llm_timeout")
             raise HTTPException(status.HTTP_504_GATEWAY_TIMEOUT, detail="llm_timeout") from exc
         if "AccessDenied" in type(exc).__name__ or "AccessDenied" in str(exc):
             log.error(
@@ -129,6 +152,7 @@ async def send_message(
             )
         else:
             log.exception("The AI graph failed; question not saved")
+        await save_failed_trace("error", "llm_unavailable")
         raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail="llm_unavailable") from exc
 
     # (3) save the answer
@@ -161,6 +185,25 @@ async def send_message(
         await session.commit()
     if flags:
         log.info("Answer saved with review flags %s", flags)
+    trace = build_trace(
+        tracer.finish(),
+        result,
+        request_id=request_id,
+        user_id=user.id,
+        conversation_id=conversation.id,
+        message_id=assistant_message.id,
+        outcome="ok",
+    )
+    log.info(
+        "Answered in %sms: path=%s llm_calls=%s tokens=%s/%s cost_usd=%s",
+        trace.duration_ms,
+        ">".join(trace.path),
+        trace.llm_calls,
+        trace.input_tokens,
+        trace.output_tokens,
+        trace.cost_usd,
+    )
+    await save_trace(sessions, trace)
     background_tasks.add_task(summaries.refresh_summary, sessions, user.id, conversation.id)
 
     return SendMessageOut(

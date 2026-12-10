@@ -53,6 +53,19 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-10 — code change: tracing of the AI graph (observability)
+
+- **What changed and why:** every chat request and every evaluation case is traced through a LangChain
+  callback (`app/observability/tracer.py`, [observability.md](observability.md)): node timings, model calls with
+  tokens and estimated cost, and a safe summary of each step. The only change inside the graph: the `answer`
+  node also returns `context` (estimated token counts of the system prompt, question + passages and history,
+  history kept / total), so the trace shows how the context was built. No prompt file, routing or answer logic
+  changed.
+- **Default:** behavior is unchanged; the graph runs the same with or without a tracer.
+- **Results:** `uv run pytest`: 511 passed (16 new in `tests/test_observability.py`). No evaluation run: nothing
+  the user sees changed. The next run will be the first with tokens and estimated cost in the report.
+- **Decision:** kept.
+
 ### 2026-12-07 — combined: context budget, sources over old replies, summary, whole-document requests
 
 Several changes measured **together** in one full run plus targeted runs, instead of one full run per prompt

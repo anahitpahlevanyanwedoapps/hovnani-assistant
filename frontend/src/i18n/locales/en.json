@@ -148,7 +148,6 @@
   "review": {
     "link": "Review",
     "title": "Answer review",
-    "backToChat": "Back to chat",
     "open": "Open",
     "reviewed": "Reviewed",
     "flagFilter": "Flag",

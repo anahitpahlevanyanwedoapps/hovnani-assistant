@@ -14,7 +14,7 @@ import re
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage
 
-from app.chat.ai.budget import estimate_tokens, fit_history
+from app.chat.ai.budget import estimate_tokens, fit_history, message_tokens
 from app.chat.ai.facts import fact_given
 from app.chat.ai.llm import get_llm, hit_token_limit
 from app.chat.ai.prompt_files import load_prompt, prompt_version
@@ -66,6 +66,7 @@ async def answer(state: ChatState) -> ChatState:
         "answer": text,
         "citations": citations,
         "prompt_versions": {"answer": prompt_version(PROMPT_FILE)},
+        "context": context_info(system, question, history, kept, len(passages), bool(state.get("summary"))),
     }
     if hit_token_limit(response):  # the user still gets it, a reviewer sees it was cut off
         log.warning("answer: reply hit LLM_MAX_TOKENS=%s and is cut off", get_settings().llm_max_tokens)
@@ -81,6 +82,28 @@ def history_within_budget(history: list[dict], system: str, question: str) -> li
     with its passages (those always go in; the reply room LLM_MAX_TOKENS is kept separately)."""
     left = get_settings().llm_context_budget - estimate_tokens(system) - estimate_tokens(question)
     return fit_history(history, max(left, 0))
+
+
+def context_info(
+    system: str, question: str, history: list[dict], kept: list[dict], passages: int, summary: bool
+) -> dict:
+    """How the answer call's context was built (estimated tokens, counts; no text) for the trace."""
+    settings = get_settings()
+    system_tokens = estimate_tokens(system)
+    question_tokens = estimate_tokens(question)  # with the passages
+    history_tokens = sum(message_tokens(t) for t in kept)
+    return {
+        "budget": settings.llm_context_budget,
+        "reply_reserved": settings.llm_max_tokens,
+        "system_tokens": system_tokens,
+        "question_tokens": question_tokens,
+        "history_tokens": history_tokens,
+        "used_tokens": system_tokens + question_tokens + history_tokens,
+        "history_kept": len(kept),
+        "history_total": len(history),
+        "passages": passages,
+        "summary": summary,
+    }
 
 
 def extract_citations(text: str, passages: list[Passage]) -> tuple[str, list[Citation]]:

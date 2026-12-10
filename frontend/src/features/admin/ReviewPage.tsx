@@ -12,7 +12,6 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  IconButton,
   MenuItem,
   Pagination,
   Stack,
@@ -23,11 +22,9 @@ import {
   Tooltip,
   Typography,
 } from '@mui/material';
-import ArrowBack from '@mui/icons-material/ArrowBack';
 import ThumbUp from '@mui/icons-material/ThumbUp';
 import ThumbDown from '@mui/icons-material/ThumbDown';
 import CheckCircleOutlined from '@mui/icons-material/CheckCircleOutlined';
-import { Link as RouterLink } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { REVIEW_FLAGS, type ReviewFlagFilter, type ReviewItem, type ReviewStatus } from '@/api';
 import { PreferencesMenu } from '@/components/common/PreferencesMenu';
@@ -188,11 +185,6 @@ export function ReviewPage() {
         sx={{ borderBottom: 1, borderColor: 'divider', bgcolor: 'background.default' }}
       >
         <Toolbar sx={{ gap: 1.5, minHeight: { xs: 56, sm: 60 } }}>
-          <Tooltip title={t('review.backToChat')}>
-            <IconButton edge="start" component={RouterLink} to="/chat" aria-label={t('review.backToChat')}>
-              <ArrowBack />
-            </IconButton>
-          </Tooltip>
           <Typography noWrap sx={{ flex: 1, fontWeight: 600, fontSize: 16 }}>
             {t('review.title')}
           </Typography>

@@ -1,6 +1,6 @@
 import { lazy, Suspense } from 'react';
-import { Navigate, Route, Routes } from 'react-router';
-import { AdminRoute, GuestRoute, ProtectedRoute } from '@/auth/routeGuards';
+import { Route, Routes } from 'react-router';
+import { AdminRoute, GuestRoute, HomeRedirect, ProtectedRoute } from '@/auth/routeGuards';
 import { LoginPage } from '@/pages/LoginPage';
 import { RegisterPage } from '@/pages/RegisterPage';
 import { NotFoundPage } from '@/pages/NotFoundPage';
@@ -27,7 +27,7 @@ export function App() {
           </Route>
         </Route>
 
-        <Route path="/" element={<Navigate to="/chat" replace />} />
+        <Route path="/" element={<HomeRedirect />} />
         <Route path="*" element={<NotFoundPage />} />
       </Routes>
     </Suspense>

@@ -52,6 +52,8 @@ app/                   # one package per feature: everything for a feature lives
 │       ├── prompt_files.py  # load_prompt() / prompt_version(): reads prompts/*.md and their version line
 │       └── prompts/   # system_hy.md, router.md, analyze.md, rerank.md, converse.md, clarify.md, emergency_*.md
 ├── review/            # answer feedback and the admin review page
+├── observability/     # request id middleware, log setup (text/JSON, secrets masked), GraphTracer (LangChain
+│                      #   callback: node/model spans, tokens, cost), `trace` store, /admin/traces (docs/observability.md)
 ├── knowledge/         # shared by chat and ingestion
 │   └── collections.py / collections.yaml   # knowledge collections (parenting, school)
 └── ingestion/         # documents from content apps -> Knowledge Base (docs/ingestion.md); may become a service

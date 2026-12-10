@@ -49,6 +49,9 @@ class ChatState(TypedDict, total=False):
     # as [{"id", "title", "page", "vector_score", "rerank_score"}] (for run.py and the evaluation)
     rerank: dict | None
     answer: str
+    # set by `answer`: how its context was built, numbers only (budget, estimated tokens of the system prompt,
+    # question + passages and history, history kept / total, ...). For the trace (app/observability).
+    context: dict | None
     # passages the answer actually cited, in the frontend Citation shape (see Citation)
     citations: list[dict]
     # "high" | "medium" | "low" | "none" | None, set by `output_check` (rules in ai/confidence.py; the

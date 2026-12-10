@@ -212,7 +212,7 @@ def test_confidence_is_matched_literally() -> None:
 
 async def test_a_failing_case_is_recorded_and_does_not_raise(monkeypatch: pytest.MonkeyPatch) -> None:
     class BrokenGraph:
-        async def ainvoke(self, state):
+        async def ainvoke(self, state, config=None):
             raise RuntimeError("ThrottlingException")
 
     monkeypatch.setattr(run_eval, "graph", BrokenGraph())
@@ -277,7 +277,7 @@ class FlakyGraph:
         self.mode = mode
         self.calls = 0
 
-    async def ainvoke(self, state):
+    async def ainvoke(self, state, config=None):
         import logging
 
         self.calls += 1
@@ -329,7 +329,7 @@ async def test_other_errors_are_not_retried(monkeypatch: pytest.MonkeyPatch) -> 
     class Broken:
         calls = 0
 
-        async def ainvoke(self, state):
+        async def ainvoke(self, state, config=None):
             Broken.calls += 1
             raise ValueError("bad response")
 
