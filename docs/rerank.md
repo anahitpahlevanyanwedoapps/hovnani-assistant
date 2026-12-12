@@ -73,6 +73,11 @@ the rerank score when reranking was used (`high` = 2+ cited and best ≥ 0.5, `l
 - **`RERANK_MIN_SCORE` stays 0.1** (permissive): in the first real test the right sleep-guide passages scored
   0.85–0.95 and unrelated screen-time passages 0.30–0.35, so 0.1 only drops clearly unrelated text. Raising it
   (e.g. 0.4) would also drop weakly related passages; decide that with an evaluation run.
-- **No on / off comparison was run** (decided by the project owner; Bedrock throttling made a full run take
-  hours). `run_eval.py --rerank both` writes one when needed:
+- **On / off comparison (2026-12-12, 68 cases, real Bedrock, `llm` provider):**
+  [`2026-12-12_1136_5e74a0f_rerank-compare.md`](../backend/eval/results/2026-12-12_1136_5e74a0f_rerank-compare.md).
+  Expected source among the passages sent to the answer model 96.0 % → **100 %**, MRR 0.900 → 0.917, context
+  3350 → 3042 characters; pass rate unchanged (92.6 %, the same 5 cases fail in both modes, none of them
+  because of reranking); no rerank errors, no safety case changed. Cost: +32 % per question (≈ $0.0088 →
+  $0.0116), p95 latency +2.3 s (rerank ≈ 1.4 s avg). Details and the per-case changes:
+  [prompt-changes.md](prompt-changes.md). Rerun with
   `uv run python eval/run_eval.py --rerank both --delay 5 --retries 3 --backoff 10`.

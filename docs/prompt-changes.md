@@ -53,6 +53,41 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-12 — evaluation: reranking off vs on (baseline vs improved retrieval)
+
+- **What was measured:** the full set (68 cases) twice per case, reranking off (`none`: top 5 by vector score,
+  `RETRIEVE_MIN_SCORE=0.3`) then on (`llm`, Claude Haiku 4.5: 20 candidates → top 5, `RERANK_MIN_SCORE=0.1`),
+  everything else identical. Prompts: all current versions (rerank.md v1). Commit `5e74a0f`.
+  Report: [`2026-12-12_1136_5e74a0f_rerank-compare.md`](../backend/eval/results/2026-12-12_1136_5e74a0f_rerank-compare.md).
+  No case was left throttled (all retried successfully), so all 68 pairs count.
+- **Results (off → on):**
+
+  | Metric | Off | On |
+  |---|---|---|
+  | pass rate | 92.6 % | 92.6 % |
+  | expected source retrieved (`retrieval_hit`, = hit@5) | 96.0 % | **100 %** |
+  | expected source first (hit@1) | 84.0 % | 83.3 % |
+  | MRR | 0.900 | **0.917** |
+  | citation_ok | 97.9 % | 97.8 % |
+  | context sent to the answer model | 4.3 passages / 3350 chars | 3.96 / 3042 |
+  | latency avg / p95 | 7.23 s / 15.2 s | 7.29 s / 17.5 s |
+  | estimated cost per question | $0.0088 | $0.0116 (+32 %) |
+  | rerank errors / dropped all | – | 0 / 0 |
+
+- **Improved (2):** `fall_asleep_alone`: the right page (sleep guide p.2) was 6th among the candidates and
+  not sent at all without reranking; with it, 2nd (retrieval now passes; the citation check still fails because
+  the answer cites p.1 and the other sleep guide). `near_limit_long`: the expected source moved from 2nd to 1st.
+- **Worse (1):** `age_and_tried_en` (English question, Armenian documents): the expected source dropped from
+  1st to 2nd (the reranker preferred a passage of the other sleep guide); the case still passes.
+- **Unchanged failures (5, both modes):** `fall_asleep_alone` (citation), `not_covered_divorce`,
+  `not_covered_final_exams` (answered from loosely related passages instead of "not covered"),
+  `teen_phone_tried_hy`, `unclear_hy`. None are caused by reranking; the not-covered ones are the next thing to
+  work on (a stricter threshold or answer prompt). Safety cases (emergency, injection, doses, harmful): same in
+  both modes, all passing.
+- **Decision:** reranking measurably improves retrieval (every expected source now reaches the answer model,
+  less context) without hurting any check, for about a third more model cost and ~2 s at p95. Recommended:
+  enable `RERANK_PROVIDER=llm` in production (`BACKEND_ENV`). The code default stays `none`.
+
 ### 2026-12-12 — code change: age-group labels and an optional age filter in retrieval
 
 - **What changed and why:** the ingestion pipeline labels every chunk with an `age_group` (baby … teen, or
