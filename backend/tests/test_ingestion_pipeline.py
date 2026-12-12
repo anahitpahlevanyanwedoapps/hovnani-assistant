@@ -290,7 +290,7 @@ def test_header_for_book_and_post() -> None:
 
 
 def test_kb_metadata_is_strings_only_and_follows_the_contract() -> None:
-    meta = kb_metadata(doc_info(author="Ա. Հ.", url="https://example.am/b"), 7, 12, "Գլուխ 3")
+    meta = kb_metadata(doc_info(author="Ա. Հ.", url="https://example.am/b"), 12, "Գլուխ 3")
     assert meta == {
         "collection": "parenting",
         "source_type": "book",
@@ -300,12 +300,15 @@ def test_kb_metadata_is_strings_only_and_follows_the_contract() -> None:
         "document_id": "parenting-book-7",
         "source_app": "parenting",
         "language": "hy",
-        "chunk_index": "7",
         "page": "12",
         "section": "Գլուխ 3",
+        "age_group": "all",  # no topics: an empty value is left out
     }
-    assert "page" not in kb_metadata(doc_info(), 0, None, None)
-    assert s3_key("chunks/", doc_info(), 7) == "chunks/parenting/books/parenting-book-7/chunk-0007.md"
+    assert "page" not in kb_metadata(doc_info(), None, None)
+    # named by the chunk's content hash, not its position
+    assert s3_key("chunks/", doc_info(), "0123456789abcdef" * 4) == (
+        "chunks/parenting/books/parenting-book-7/0123456789abcdef.md"
+    )
 
 
 def test_kb_reads_our_page_attribute() -> None:
@@ -422,6 +425,7 @@ async def test_full_flow_with_the_fake_writer(
 
     assert await worker.run_once(session_maker, storage, writer) == {
         "chunked": 1,
+        "removed": 0,
         "uploaded": 1,
         "finished": 1,
     }
@@ -432,7 +436,7 @@ async def test_full_flow_with_the_fake_writer(
     for chunk in chunks:
         assert chunk.text.startswith("Book: The Sleep Book — A. Author\nSection: ")
         assert chunk.kb_status == "INDEXED"
-        assert chunk.s3_key == f"chunks/parenting/books/{document_id}/chunk-{chunk.chunk_index:04d}.md"
+        assert chunk.s3_key == f"chunks/parenting/books/{document_id}/{chunk.content_hash[:16]}.md"
         assert writer.objects[chunk.s3_key].decode() == chunk.text
         attributes = json.loads(writer.objects[f"{chunk.s3_key}.metadata.json"])["metadataAttributes"]
         assert attributes["collection"] == "parenting"
@@ -454,6 +458,7 @@ async def test_full_flow_with_the_fake_writer(
     # nothing left to do
     assert await worker.run_once(session_maker, storage, writer) == {
         "chunked": 0,
+        "removed": 0,
         "uploaded": 0,
         "finished": 0,
     }
@@ -466,13 +471,14 @@ async def test_post_flow_is_one_chunk(ingest: AsyncClient, storage_dir: Path, se
     assert (await status_of(session_maker, document_id))[0] == "ready"
     chunks = await chunks_of(session_maker, document_id)
     assert [c.text for c in chunks] == ["Գրառում: Քնի մասին\nՀրապարակված: 2026-11-30\n\nԿարճ գրառում։"]
-    assert chunks[0].s3_key == "chunks/parenting/posts/parenting-post-1/chunk-0000.md"
+    assert chunks[0].s3_key == f"chunks/parenting/posts/parenting-post-1/{chunks[0].content_hash[:16]}.md"
 
 
 async def test_no_writer_stops_at_chunked(ingest: AsyncClient, storage_dir: Path, session_maker) -> None:
     document_id = await add_post(ingest)
     assert await worker.run_once(session_maker, LocalStorage(storage_dir), None) == {
         "chunked": 1,
+        "removed": 0,
         "uploaded": 0,
         "finished": 0,
     }

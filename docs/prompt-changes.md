@@ -53,6 +53,34 @@ Every results file lists all prompt versions and the git commit, and the graph r
 
 ## Entries
 
+### 2026-12-12 — code change: age-group labels and an optional age filter in retrieval
+
+- **What changed and why:** the ingestion pipeline labels every chunk with an `age_group` (baby … teen, or
+  `all`) and every document with up to 3 `topics`, by rules ([ingestion.md § Labels](ingestion.md#labels));
+  a person can correct them (`PATCH … {"labels": …}`). The `retrieve` node can limit the Knowledge Base search
+  to the child's age group + `all` (`RETRIEVE_AGE_FILTER`), searching again without the filter when nothing is
+  found; the trace records `retrieval_filter`. No prompt file changed.
+- **Default:** `RETRIEVE_AGE_FILTER=false`: the documents now in the Knowledge Base came from the old data
+  source and have no `age_group`, so the filter would hide them. With it off the graph searches exactly as
+  before.
+- **Results:** `uv run pytest`: 580 passed (24 new in `tests/test_labels.py`). No evaluation run of the filter:
+  it is off, and the eval's Knowledge Base documents carry no labels yet. Turn it on and run the evaluation once
+  all documents come from the pipeline.
+- **Decision:** kept, off by default.
+
+### 2026-12-12 — code change: document updates and re-embedding (+ 5 eval cases)
+
+- **What changed and why:** documents can be replaced, patched, archived and deleted; only changed chunks are
+  embedded again, and obsolete chunks are removed from the Knowledge Base ([ingestion.md § Updates and
+  re-embedding](ingestion.md#updates-and-re-embedding)). Chat side: nothing changed. New eval cases `update_*`
+  run the ingestion pipeline into a local Knowledge Base first ([validation.md § 6](validation.md#6-evaluation)).
+- **Results:** the 5 update cases on real Bedrock models: 5 / 5 passed
+  ([`2026-12-12_1132_8a3dd77.md`](../backend/eval/results/2026-12-12_1132_8a3dd77.md)): before a replace the
+  answer says 20 minutes, after it 30 and never 20; repeated sends create no duplicates; a new title is cited;
+  after a delete the question is not covered. End-to-end demo on the real Knowledge Base:
+  [`2026-12-12_1111_document-update-demo.md`](../backend/eval/results/2026-12-12_1111_document-update-demo.md).
+- **Decision:** kept.
+
 ### 2026-12-10 — code change: tracing of the AI graph (observability)
 
 - **What changed and why:** every chat request and every evaluation case is traced through a LangChain

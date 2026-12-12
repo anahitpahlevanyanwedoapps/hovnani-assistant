@@ -9,6 +9,20 @@ unless they were carefully hidden. Everything the requirements need fits in SQLi
 already have. Span names and fields follow the usual tracing shape, so an exporter (OpenTelemetry, LangSmith)
 can be added later as one more LangChain callback.
 
+## What is traced, by requirement
+
+| Requirement | Where in a trace |
+|---|---|
+| Retrieval | `retrieve` span: passage count; id, title, page, score of each; the label filter used (`retrieval_filter`: age group, relaxed) |
+| Reranking | `rerank` span: provider, candidates / kept / dropped, error, latency, order before and after (+ its `rerank.llm` span with the LLM reranker) |
+| Context construction | `answer` span → `context`: budget, reply room, estimated tokens of system prompt / question + passages / history, history kept of total, summary used |
+| Model calls | one `llm` span per call: model id, input / output tokens, stop reason, estimated cost, error type |
+| Tool execution | the graph has **no model-chosen tools**: every step is fixed code. Its equivalent is the graph steps: `path` (the nodes in order) and one `node` span each (time, status, flags, decision). External calls (Knowledge Base `Retrieve`, `ApplyGuardrail`, Cohere `Rerank`) are timed inside their node's span |
+| Request ids, sources, prompt / model versions | `request_id`; `cited_ids` and passages; `prompt_versions`; `models` |
+| Timings, tokens, cost | `duration_ms` per trace and span; `input_tokens` / `output_tokens`; `cost_usd`, `cost_complete` |
+| Errors and fallbacks | `outcome`, `error_code`; span `status` / `error`; `review_flags` (`*_error`, `router_fallback`, …) |
+| Secrets and sensitive data | no user text in traces (whitelist); secrets masked in logs ([Logs](#logs)) |
+
 ## Request id
 
 Every HTTP request gets an id (`RequestIdMiddleware`): the client's `X-Request-ID` header when it is a safe
@@ -118,4 +132,52 @@ comparison adds cost per run. See [validation.md](validation.md).
 6. `prompt_versions` and `models` say which prompt and model produced it, to match against
    [prompt-changes.md](prompt-changes.md).
 
-A worked example from a real request will be added here once traces from Bedrock runs exist.
+## Worked examples (real Bedrock, 2026-12-10)
+
+Two evaluation cases that keep failing were asked through the local app with real providers (Claude Haiku 4.5
+via Bedrock for every model call, Bedrock guardrail, Knowledge Base, `RERANK_PROVIDER=llm`). Costs are
+estimates at the default `LLM_PRICES` (Anthropic list price; Bedrock's may differ).
+
+### 1. `fall_asleep_alone`: the right page was found, then not cited
+
+Expected source: «Երեխայի քնի ուղեցույց» **p. 2**. The answer cited only p. 1 (confidence `medium`, no flags,
+so it never reached the review queue). Trace `a8e30032536247cf946b1817de1fc7bf`, 19.1 s, 17,574 input /
+1,364 output tokens, ≈ $0.024:
+
+| # | Span | Duration | What it shows |
+|---|---|---|---|
+| 1 | guardrails | 2,965 ms | allow; inside it `guardrails.llm` (emergency check) 1,399 ms, the rest is `ApplyGuardrail` |
+| 3 | route | 1,540 ms | question → `parenting`, confidence 0.95 |
+| 5 | analyze | 2,765 ms | toddler, age known, age-dependent |
+| 7 | retrieve | 1,411 ms | 14 candidates; **p. 2 is only 6th** by vector score (0.544; p. 1 0.629, other guide p. 5 0.572) |
+| 8 | rerank | 2,105 ms | LLM reranker moves **p. 2 to 2nd** (rerank 0.90, after p. 1 at 0.95); kept 5, dropped 0 |
+| 9 | rerank.llm | 2,090 ms | **8,116 input tokens, ≈ $0.0094: the most expensive call of the request** |
+| 10 | answer | 7,650 ms | context 3,966 of 12,000 estimated tokens (5 passages, no history); `cited_ids` = **one passage: p. 1** |
+| 12 | output_check | 624 ms | answered, confidence medium |
+
+**Reading it** (steps from the list above): the path is the expected one and no step failed or fell back, so
+this is a quality problem, not an error. Retrieval alone would have failed (p. 2 outside the old top 5); the
+reranker fixed that and put p. 2 in the context as passage [2]. So the source was **kept but not cited**,
+which points at the answer step: the model built the whole answer from passage [1] (a related, more general
+chunk of the same guide). **Next steps:** compare the two chunks' text (`GET /api/ingest/...` / the chunk
+files) to see whether p. 1 really covers the question too (then the expected source in `cases.yaml` is too
+strict); otherwise an answer-prompt change asking to cite every passage a claim relies on (the `prompt-change`
+skill, measured with the evaluation).
+
+**Cost and time, also from this trace:** the LLM reranker costs more than the answer itself (39 % of the
+request) because it reads all 14 candidates in full; Cohere Rerank or fewer candidates (`RETRIEVE_CANDIDATES`)
+would cut that. The user waits 19 s, of which 7.6 s is the answer and ~10.8 s the five steps before it (guardrails, route, analyze, retrieve,
+rerank).
+
+### 2. `not_covered_divorce`: asks for the age instead of saying "not covered"
+
+Expected: "not covered by my sources" (the test documents don't cover divorce). The user was asked for the
+child's age instead. Trace `46edf8d54e754b2fa3a130613144257f`, 4.3 s, ≈ $0.008:
+
+`path` = `guardrails → route → analyze → clarify_fact`. `analyze` marked the question `age_dependent` with no
+age known, so `clarify_fact` asked for it (`asked_fact: child_age`, flag `asked_for_info`) and the run ended
+**before `retrieve`**. The Knowledge Base was never asked, so the graph could not know the topic isn't covered.
+After the parent answers the age, the next turn retrieves and only then says "not covered": a wasted round
+trip for the parent. **Cause:** graph order (the age question is decided before coverage is known), not a model
+error. **Possible fix:** a quick retrieval before `clarify_fact`, asking for the age only when passages exist (a
+graph change: measure it with the evaluation and log it in [prompt-changes.md](prompt-changes.md)).

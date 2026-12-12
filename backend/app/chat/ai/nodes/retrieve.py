@@ -16,6 +16,9 @@ async def retrieve(state: ChatState) -> ChatState:
     Review flags: "retrieval_error" (the search failed, so the user gets "not covered"), "retrieval_weak"
     (passages were found, but even the best one is only just above RETRIEVE_MIN_SCORE),
     "retrieval_query_truncated" (a long question was searched with its end only; informational).
+    Labels: with RETRIEVE_AGE_FILTER on and the child's age group known (analysis.age_group), only chunks
+    labelled with that group or "all" are searched (`retrieval_filter` records it, and whether nothing was
+    found so the search ran without it).
     With reranking on, `passages` are the unfiltered candidates and "retrieval_weak" is decided by the
     `rerank` node instead.
     """
@@ -23,9 +26,16 @@ async def retrieve(state: ChatState) -> ChatState:
     if not collection:
         return {"passages": []}
     settings = get_settings()
-    query = (state.get("analysis") or {}).get("search_query") or state["question"]
-    result = await search_kb(query, collection, settings.retrieve_top_k)
+    analysis = state.get("analysis") or {}
+    query = analysis.get("search_query") or state["question"]
+    age_group = analysis.get("age_group") if settings.retrieve_age_filter else None
+    if age_group:
+        result = await search_kb(query, collection, settings.retrieve_top_k, age_group=age_group)
+    else:
+        result = await search_kb(query, collection, settings.retrieve_top_k)
     update: ChatState = {"passages": result.passages}
+    if result.age_filter:
+        update["retrieval_filter"] = {"age_group": result.age_filter, "relaxed": result.age_filter_relaxed}
     flags = ["retrieval_query_truncated"] if result.query_truncated else []
     if result.failed:
         flags.append("retrieval_error")

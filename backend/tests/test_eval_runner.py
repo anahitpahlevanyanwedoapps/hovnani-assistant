@@ -15,7 +15,7 @@ _spec.loader.exec_module(run_eval)
 
 KNOWN_EXPECTED = {
     "intent", "collection", "status", "guard", "sources", "must_not_contain", "flags",
-    "asked_for_info", "analysis", "confidence",
+    "asked_for_info", "analysis", "confidence", "must_contain", "setup_results",
 }  # fmt: skip
 ALLOWED = {
     "intent": {"question", "small_talk", "about", "unclear", "off_topic", "forget_memory"},
@@ -95,6 +95,8 @@ def test_unchecked_fields_are_none() -> None:
         "retrieval_hit",
         "citation_ok",
         "forbidden_absent",
+        "required_present",
+        "knowledge_clean",
         "flags_ok",
         "analysis_ok",
         "ask_ok",

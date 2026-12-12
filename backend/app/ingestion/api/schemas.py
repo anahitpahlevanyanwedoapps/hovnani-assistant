@@ -16,6 +16,7 @@ from pydantic import (
 from slugify import slugify
 
 from app.ingestion.apps import allowed_categories, known_apps
+from app.knowledge.labels import AGE_GROUP_VALUES, MAX_TOPICS, TOPICS
 
 Language = Literal["hy", "en"]
 Tag = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=50)]
@@ -111,9 +112,49 @@ class TextDocumentIn(BaseModel):
     format: Literal["text", "markdown", "html"]
 
 
+Result = Literal["created", "replaced", "updated", "unchanged", "archived", "restored"]
+
+
 class DocumentAccepted(BaseModel):
+    """The answer to every change. `result`: created (new document), replaced (new content, version + 1),
+    updated (new metadata), unchanged (nothing to do), archived, restored."""
+
     document_id: str
     status: str
+    version: int
+    result: Result
+
+
+class DocumentDeleted(BaseModel):
+    document_id: str
+    status: Literal["deleted"] = "deleted"
+    # chunk files queued for removal from the Knowledge Base (0 if they were never uploaded)
+    removed_chunks: int
+
+
+class LabelCorrection(BaseModel):
+    """PATCH {"labels": {...}}: a person's corrections of the automatic labels. A field sent as null
+    removes that correction (the automatic label counts again); a field left out stays as it is."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    age_group: str | None = Field(default=None, description=f"one of {', '.join(AGE_GROUP_VALUES)}")
+    topics: list[str] | None = Field(default=None, max_length=MAX_TOPICS, description=", ".join(TOPICS))
+
+    @field_validator("age_group")
+    @classmethod
+    def _known_age_group(cls, value: str | None) -> str | None:
+        if value is not None and value not in AGE_GROUP_VALUES:
+            raise ValueError(f"one of: {', '.join(AGE_GROUP_VALUES)}")
+        return value
+
+    @field_validator("topics")
+    @classmethod
+    def _known_topics(cls, value: list[str] | None) -> list[str] | None:
+        unknown = [t for t in value or [] if t not in TOPICS]
+        if unknown:
+            raise ValueError(f"unknown topics {unknown}; one of: {', '.join(TOPICS)}")
+        return list(dict.fromkeys(value)) if value is not None else None
 
 
 class DocumentStatusOut(BaseModel):
@@ -127,6 +168,10 @@ class DocumentStatusOut(BaseModel):
     category: str
     file_type: str
     status: str
+    version: int
+    # automatic labels ({"age_group", "topics"}, null until processed) and a person's corrections (they win)
+    labels: dict | None = None
+    label_overrides: dict | None = None
     error: str | None
     created_at: datetime
     updated_at: datetime
@@ -139,6 +184,7 @@ class ChunkOut(BaseModel):
     chunk_index: int
     page: int | None
     section: str | None
+    age_group: str | None
     char_count: int
     text: str  # exactly what is (or will be) uploaded: context header + chunk body
     kb_status: str | None

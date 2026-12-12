@@ -97,6 +97,11 @@ class Settings(BaseSettings):
     # the Bedrock Retrieve query has a length limit: longer questions are searched with their END only
     # (cut at a word boundary); the answer model still gets the full question
     retrieve_max_query_chars: int = Field(default=1000, ge=100, le=20000)
+    # true = when the child's age group is known, search only chunks labelled with that group or "all"
+    # (metadata `age_group`, written by our ingestion pipeline). Keep false while the Knowledge Base still
+    # holds documents without that label: they would never be found. Nothing found -> searched again
+    # without the filter.
+    retrieve_age_filter: bool = False
     # false = no passages found -> "not covered by my sources" (the default, required in production);
     # true  = a short general answer that says no sources were found (DEVELOPMENT ONLY)
     allow_general_answers: bool = False

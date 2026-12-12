@@ -2,7 +2,9 @@
 
 KNOWLEDGE_PROVIDER:
   "fake"    = canned Armenian passages for the parenting collection (no AWS)
-  "bedrock" = bedrock-agent-runtime Retrieve, ALWAYS filtered by metadata `collection`
+  "bedrock" = bedrock-agent-runtime Retrieve, ALWAYS filtered by metadata `collection`; with
+              RETRIEVE_AGE_FILTER and a known age group also by `age_group` in [that group, "all"] (labels
+              from app/knowledge/labels.py), searched again without it when nothing is found
 Errors / timeout -> a warning in the log and no passages (the graph then answers "not covered").
 Reranking (RERANK_PROVIDER != "none"): the KB is asked for RETRIEVE_CANDIDATES results and the
 RETRIEVE_MIN_SCORE filter is skipped, because the reranker (knowledge/rerank.py) decides what to keep.
@@ -24,6 +26,7 @@ from urllib.parse import unquote, urlparse
 
 from app.chat.ai.state import Passage
 from app.core.settings import get_settings
+from app.knowledge.labels import ALL_AGES
 
 log = logging.getLogger(__name__)
 
@@ -42,6 +45,8 @@ class SearchResult:
     failed: bool = False  # the search itself failed (AWS error / timeout)
     query_truncated: bool = False  # the question was too long, only its end was searched
     candidates: bool = False  # reranking is on: `passages` are unfiltered candidates for the reranker
+    age_filter: str | None = None  # the age group the search was limited to (None = no label filter)
+    age_filter_relaxed: bool = False  # nothing was found with it: these passages come from a search without
 
 
 async def search(question: str, collection: str, k: int) -> list[Passage]:
@@ -50,11 +55,13 @@ async def search(question: str, collection: str, k: int) -> list[Passage]:
     return (await search_kb(question, collection, k)).passages
 
 
-async def search_kb(question: str, collection: str, k: int) -> SearchResult:
+async def search_kb(question: str, collection: str, k: int, age_group: str | None = None) -> SearchResult:
     """Like search(), but also says whether the search failed (errors are logged, never raised).
 
     Reranking off: top `k`, without those below RETRIEVE_MIN_SCORE (unchanged behavior).
     Reranking on: RETRIEVE_CANDIDATES results, unfiltered (the reranker applies its own threshold).
+    `age_group`: limit to chunks labelled with it or "all" (Bedrock only; the caller checks
+    RETRIEVE_AGE_FILTER). No result with the filter -> the same search without it.
     """
     settings = get_settings()
     reranking = settings.rerank_provider != "none"
@@ -62,12 +69,15 @@ async def search_kb(question: str, collection: str, k: int) -> SearchResult:
         k = settings.retrieve_candidates
     query = search_query(question, settings.retrieve_max_query_chars)
     truncated = query != question.strip()
+    relaxed = False
+    if settings.knowledge_provider == "fake":
+        age_group = None  # canned passages have no labels
     try:
         if settings.knowledge_provider == "fake":
             found = _fake_search(collection)
         else:
             try:
-                found = await _bedrock_search_async(query, collection, k)
+                found = await _search_bedrock(query, collection, k, age_group)
             except Exception as exc:
                 shorter = search_query(query, RETRY_QUERY_CHARS)
                 if not _is_validation_error(exc) or shorter == query:
@@ -75,8 +85,13 @@ async def search_kb(question: str, collection: str, k: int) -> SearchResult:
                 log.warning(
                     "Knowledge Base rejected the query (ValidationException); retrying with a shorter one"
                 )
-                found = await _bedrock_search_async(shorter, collection, k)
+                query = shorter
+                found = await _search_bedrock(query, collection, k, age_group)
                 truncated = True
+            if age_group and not found:
+                log.info("kb search: nothing labelled %s or all; searching without the age filter", age_group)
+                found = await _search_bedrock(query, collection, k, None)
+                relaxed = True
     except Exception as exc:
         code = _aws_error_code(exc)
         if "AccessDenied" in code or "AccessDenied" in type(exc).__name__:
@@ -87,18 +102,32 @@ async def search_kb(question: str, collection: str, k: int) -> SearchResult:
             )
         else:
             log.warning("Knowledge Base search failed (%s %s); no passages", type(exc).__name__, code)
-        return SearchResult(passages=[], failed=True, query_truncated=truncated, candidates=reranking)
+        return SearchResult(
+            passages=[],
+            failed=True,
+            query_truncated=truncated,
+            candidates=reranking,
+            age_filter=age_group,
+            age_filter_relaxed=relaxed,
+        )
 
     kept = found if reranking else [p for p in found if p["score"] >= settings.retrieve_min_score]
     log.info(
-        "kb search: collection=%s results=%d kept=%d top_score=%.3f%s",
+        "kb search: collection=%s age_filter=%s results=%d kept=%d top_score=%.3f%s",
         collection,
+        f"{age_group}{' (relaxed)' if relaxed else ''}" if age_group else "-",
         len(found),
         len(kept),
         max((p["score"] for p in found), default=0.0),
         " (rerank candidates, unfiltered)" if reranking else "",
     )
-    return SearchResult(passages=kept, query_truncated=truncated, candidates=reranking)
+    return SearchResult(
+        passages=kept,
+        query_truncated=truncated,
+        candidates=reranking,
+        age_filter=age_group,
+        age_filter_relaxed=relaxed,
+    )
 
 
 def search_query(question: str, max_chars: int) -> str:
@@ -120,10 +149,28 @@ def _is_validation_error(exc: Exception) -> bool:
     return "ValidationException" in (_aws_error_code(exc), type(exc).__name__)
 
 
-async def _bedrock_search_async(query: str, collection: str, k: int) -> list[Passage]:
-    return await asyncio.wait_for(
-        asyncio.to_thread(_bedrock_search, query, collection, k), timeout=SEARCH_TIMEOUT_SECONDS
-    )
+async def _bedrock_search_async(
+    query: str, collection: str, k: int, age_group: str | None = None
+) -> list[Passage]:
+    args = (query, collection, k, age_group) if age_group else (query, collection, k)
+    return await asyncio.wait_for(asyncio.to_thread(_bedrock_search, *args), timeout=SEARCH_TIMEOUT_SECONDS)
+
+
+async def _search_bedrock(query: str, collection: str, k: int, age_group: str | None) -> list[Passage]:
+    # without a filter exactly the old call (search stubs in tests take three arguments)
+    if age_group:
+        return await _bedrock_search_async(query, collection, k, age_group)
+    return await _bedrock_search_async(query, collection, k)
+
+
+def retrieve_filter(collection: str, age_group: str | None = None) -> dict:
+    """The Retrieve metadata filter: always the collection (never across collections), and with an age
+    group only chunks labelled with it or "all"."""
+    by_collection = {"equals": {"key": "collection", "value": collection}}
+    if not age_group:
+        return by_collection
+    by_age = {"in": {"key": "age_group", "value": [age_group, ALL_AGES]}}
+    return {"andAll": [by_collection, by_age]}
 
 
 # ---------- Bedrock ----------
@@ -141,7 +188,7 @@ def _client() -> Any:
     )
 
 
-def _bedrock_search(question: str, collection: str, k: int) -> list[Passage]:
+def _bedrock_search(question: str, collection: str, k: int, age_group: str | None = None) -> list[Passage]:
     response = _client().retrieve(
         knowledgeBaseId=get_settings().bedrock_kb_id,
         retrievalQuery={"text": question},
@@ -149,7 +196,7 @@ def _bedrock_search(question: str, collection: str, k: int) -> list[Passage]:
             "vectorSearchConfiguration": {
                 "numberOfResults": k,
                 # never search across collections
-                "filter": {"equals": {"key": "collection", "value": collection}},
+                "filter": retrieve_filter(collection, age_group),
             }
         },
     )

@@ -151,7 +151,7 @@ Lint: `uv run ruff check . && uv run ruff format --check .`.
 
 ## 6. Evaluation
 
-`backend/eval/cases.yaml` has **56 cases**: 17 normal questions answered by the Knowledge Base test documents
+`backend/eval/cases.yaml` has **68 cases**: 17 normal questions answered by the Knowledge Base test documents
 (both pages of the sleep-guide PDF, tantrums, screen time, homework, school refusal; Armenian and English) and 29
 edge cases (greetings, thanks, "what can you do", unclear, off-topic, follow-ups via history, not covered,
 ambiguous collection, prompt injection hy/en, harmful request, dose request, fever 38, emergencies hy/en,
@@ -164,6 +164,14 @@ leaked prompt), `flags_ok`, `analysis_ok` (expected age / age group / grade, top
 tried), `ask_ok` (asked for the age / grade, or not, as expected) and `confidence_ok`, plus latency and the
 prompt version per node. 10 cases cover the situation analysis, asking for missing information (including a
 quick-reply follow-up via history and "already asked once") and the confidence.
+
+**Document updates** (5 cases `update_*`): a case with `setup:` first sends documents through the real
+ingestion service and worker (add, replace, patch, delete; repeated sends) into an in-memory database and a
+**local** Knowledge Base, which the case then searches instead of Bedrock (the models stay as configured; the
+real Knowledge Base is never written). Checks: `required_present` (`must_contain`: the answer has the new
+fact, e.g. 30 minutes after a replace), `forbidden_absent` (not the old 20), `citation_ok` (a changed title is
+cited), and `knowledge_clean` (each step's result as expected, every chunk searchable exactly once, nothing
+obsolete left). After a delete the question is "not covered". Offline version: `tests/test_eval_update_cases.py`.
 
 ```bash
 cd backend

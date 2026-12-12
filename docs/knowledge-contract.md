@@ -56,7 +56,9 @@ Next to each document, a file with **the full file name plus `.metadata.json`**:
 | `url` | no | `https://…` | the citation chip links to it |
 | `document_id` | no | stable id, unique per document | stable citation ids; recommended so re-uploads replace instead of duplicating |
 | `page` | no | page number as a string | the citation's page when Bedrock didn't add one (our chunk files are `.md`, so it never does) |
-| `section`, `chunk_index`, `source_app`, `language`, `published_at` | no | strings | set by the ingestion pipeline; kept for review and later use |
+| `age_group` | no | `baby` \| `toddler` \| `preschool` \| `school` \| `teen` \| `all` | which children the passage is about. With `RETRIEVE_AGE_FILTER=true` a search for a child of a known age only finds that group or `all`, so a document **without** it is then never found ([ingestion.md](ingestion.md#labels)) |
+| `topics` | no | comma-separated, e.g. `sleep,family` | set by the ingestion pipeline; for review and later filters |
+| `section`, `source_app`, `language`, `published_at` | no | strings | set by the ingestion pipeline; kept for review and later use |
 
 Rules:
 - Strings only. Keep the sidecar under 10 KB (Bedrock limit).

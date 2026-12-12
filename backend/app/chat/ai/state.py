@@ -52,6 +52,9 @@ class ChatState(TypedDict, total=False):
     # set by `answer`: how its context was built, numbers only (budget, estimated tokens of the system prompt,
     # question + passages and history, history kept / total, ...). For the trace (app/observability).
     context: dict | None
+    # the label filter the search used: {"age_group": "toddler", "relaxed": bool} (relaxed = nothing was
+    # found with it, so the search ran again without it); None = no filter (RETRIEVE_AGE_FILTER off / no age)
+    retrieval_filter: dict | None
     # passages the answer actually cited, in the frontend Citation shape (see Citation)
     citations: list[dict]
     # "high" | "medium" | "low" | "none" | None, set by `output_check` (rules in ai/confidence.py; the

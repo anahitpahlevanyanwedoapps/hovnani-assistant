@@ -27,7 +27,10 @@ async def user_by_email(session_maker: async_sessionmaker[AsyncSession], email: 
         return (await s.execute(select(User).where(User.email == email))).scalar_one()
 
 
-async def test_nothing_happens_without_admin_email(session_maker: async_sessionmaker[AsyncSession]) -> None:
+async def test_nothing_happens_without_admin_email(
+    session_maker: async_sessionmaker[AsyncSession], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(get_settings(), "admin_email", "")  # whatever the local backend/.env says
     assert await ensure_admin(session_maker) == "disabled"
     assert await count_rows(session_maker, User) == 0
 

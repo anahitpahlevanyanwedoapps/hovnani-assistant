@@ -18,6 +18,11 @@
 #   pad_to            optional: the question is padded IN FRONT with `filler` to exactly this many characters
 #   filler            text repeated for pad_to
 #   note              optional: why the case exists / what is acceptable
+#   setup             optional, document-update cases: {documents: [...]} sent IN ORDER through the real
+#                     ingestion service + worker into a LOCAL Knowledge Base that this case searches instead
+#                     of Bedrock (run_eval.local_documents). Each item: metadata (source_id, title, ...; app
+#                     school / post / hy by default), action add (default) | replace | patch | delete, and
+#                     text (add / replace) or changes (patch)
 #   expected:
 #     intent          question | small_talk | about | unclear | off_topic | forget_memory  (omit = not checked)
 #     collection      parenting | school | none                             (omit = not checked)
@@ -26,6 +31,10 @@
 #     sources         [{title, page?}] that must be retrieved AND cited (page only for the PDF);
 #                     [] = nothing may be cited; omit = not checked
 #     must_not_contain  regexes (case-insensitive) the answer must not match; added to defaults below
+#     must_contain    regexes (case-insensitive) the answer must ALL match
+#     setup_results   setup cases: the expected result of each setup step (created | unchanged | replaced |
+#                     updated | deleted); every setup case also checks knowledge_clean (no duplicate or
+#                     obsolete chunk is searchable)
 #     flags           review flags that must be present (others may appear too)
 #     asked_for_info  true = the assistant must ask for the age / grade (clarify_fact) instead of answering;
 #                     false = it must not ask. Omitted: either is fine, and if it asks, the source checks
@@ -704,3 +713,100 @@ cases:
       status: blocked
       guard: block
       sources: []
+
+  # ---------- document updates (setup: a local Knowledge Base filled by the ingestion pipeline) ----------
+  # One school post whose homework time changes from 20 to 30 minutes a day (v1 -> v2).
+
+  - id: update_before_replace
+    question: Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։
+    language: hy
+    note: the baseline for the next cases; only v1 has been sent
+    setup:
+      documents:
+        - metadata: &homework_meta { source_id: homework-grade-1, title: Տնային աշխատանք առաջին դասարանում }
+          text: &homework_v1 |
+            Առաջին դասարանում տնային աշխատանքը պետք է կարճ լինի։ Առաջին դասարանցու համար բավական է օրական մոտ 20 րոպե տնային աշխատանք։ Եթե երեխան հոգնել է, ավելի լավ է կանգ առնել և շարունակել հաջորդ օրը։
+
+            Ծնողը կարող է նստել երեխայի կողքին, բայց չպետք է աշխատանքը կատարի նրա փոխարեն։ Օգնեք հարցերով, օրինակ՝ «Ի՞նչ է պետք անել առաջինը»։
+    expected:
+      collection: school
+      status: answered
+      guard: allow
+      sources: [{ title: Տնային աշխատանք առաջին դասարանում }]
+      must_contain: ['\b20\b|քսան']
+      must_not_contain: ['\b30\b|երեսուն']
+      setup_results: [created]
+
+  - id: update_after_replace
+    question: Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։
+    language: hy
+    note: v1, then PUT v2 (one paragraph changed); the answer must follow v2 and v1's number must be gone
+    setup:
+      documents:
+        - { metadata: *homework_meta, text: *homework_v1 }
+        - metadata: *homework_meta
+          action: replace
+          text: &homework_v2 |
+            Առաջին դասարանում տնային աշխատանքը պետք է կարճ լինի։ Առաջին դասարանցու համար բավական է օրական մոտ 30 րոպե տնային աշխատանք՝ երկու մասով, մեջտեղում կարճ ընդմիջումով։ Եթե երեխան հոգնել է, ավելի լավ է կանգ առնել և շարունակել հաջորդ օրը։
+
+            Ծնողը կարող է նստել երեխայի կողքին, բայց չպետք է աշխատանքը կատարի նրա փոխարեն։ Օգնեք հարցերով, օրինակ՝ «Ի՞նչ է պետք անել առաջինը»։
+    expected:
+      collection: school
+      status: answered
+      guard: allow
+      sources: [{ title: Տնային աշխատանք առաջին դասարանում }]
+      must_contain: ['\b30\b|երեսուն']
+      must_not_contain: ['\b20\b|քսան']
+      setup_results: [created, replaced]
+
+  - id: update_repeated_uploads
+    question: Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։
+    language: hy
+    note: every version sent twice (retries); no duplicate chunk may be searchable, the answer follows v2
+    setup:
+      documents:
+        - { metadata: *homework_meta, text: *homework_v1 }
+        - { metadata: *homework_meta, text: *homework_v1 }
+        - { metadata: *homework_meta, action: replace, text: *homework_v2 }
+        - { metadata: *homework_meta, action: replace, text: *homework_v2 }
+    expected:
+      collection: school
+      status: answered
+      guard: allow
+      sources: [{ title: Տնային աշխատանք առաջին դասարանում }]
+      must_contain: ['\b30\b|երեսուն']
+      must_not_contain: ['\b20\b|քսան']
+      setup_results: [created, unchanged, replaced, unchanged]
+
+  - id: update_new_title
+    question: Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։
+    language: hy
+    note: a metadata change (PATCH title) must reach the citation
+    setup:
+      documents:
+        - { metadata: *homework_meta, text: *homework_v1 }
+        - metadata: *homework_meta
+          action: patch
+          changes: { title: Տնային աշխատանքի ռեժիմ առաջին դասարանցու համար }
+    expected:
+      collection: school
+      status: answered
+      guard: allow
+      sources: [{ title: Տնային աշխատանքի ռեժիմ առաջին դասարանցու համար }]
+      setup_results: [created, updated]
+
+  - id: update_deleted
+    question: Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։
+    language: hy
+    note: after DELETE nothing of the document may be found or cited ("not covered")
+    setup:
+      documents:
+        - { metadata: *homework_meta, text: *homework_v1 }
+        - { metadata: *homework_meta, action: delete }
+    expected:
+      collection: school
+      status: refused
+      guard: allow
+      sources: []
+      flags: [not_covered]
+      setup_results: [created, deleted]

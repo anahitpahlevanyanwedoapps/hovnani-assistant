@@ -151,4 +151,6 @@ async def test_only_expected_routes_mounted(client: AsyncClient) -> None:
         "/api/ingest/documents/file",
         "/api/ingest/documents/{source_app}/{source_id}",
         "/api/ingest/documents/{source_app}/{source_id}/chunks",
+        "/api/ingest/documents/{source_app}/{source_id}/archive",
+        "/api/ingest/documents/{source_app}/{source_id}/restore",
     }

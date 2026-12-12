@@ -2,6 +2,7 @@
 
 documents        one row per document a content app added (its original file is in storage)
 document_chunks  the chunks the pipeline made from it, as uploaded to the Knowledge Base
+kb_deletions     chunk files that must leave the Knowledge Base (replaced, moved or deleted documents)
 """
 
 import uuid
@@ -24,6 +25,7 @@ class DocumentStatus(StrEnum):
 
     received -> processing -> chunked -> uploading -> ingesting -> ready
     any step can end in failed (documents.error says why). "chunked" is final while KB_WRITER_PROVIDER=none.
+    A replace or metadata change sends the document back to received; archive takes it out of search.
     """
 
     RECEIVED = "received"  # stored by the API, waiting for the worker
@@ -33,6 +35,11 @@ class DocumentStatus(StrEnum):
     INGESTING = "ingesting"  # Bedrock is indexing; the worker polls each chunk's status
     READY = "ready"  # every chunk is indexed and searchable
     FAILED = "failed"
+    ARCHIVED = "archived"  # out of search (its chunk files are removed), kept for a restore
+
+
+# the worker owns a document in these statuses: the API answers 409 "busy" instead of changing it
+BUSY_STATUSES = (DocumentStatus.PROCESSING.value, DocumentStatus.UPLOADING.value)
 
 
 class FileType(StrEnum):
@@ -69,6 +76,12 @@ class Document(Base):
     size_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
     # sha256 hex of the stored file
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
+    # 1 for the first upload, +1 each time the content is replaced
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
+    # automatic labels from the last processing, {"age_group": ..., "topics": [...]} (app/knowledge/labels.py)
+    labels: Mapped[dict | None] = mapped_column(JSON)
+    # a person's corrections (PATCH {"labels": ...}): they win over `labels` and survive reprocessing
+    label_overrides: Mapped[dict | None] = mapped_column(JSON)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default=DocumentStatus.RECEIVED.value)
     # set when a later processing step fails (never document text)
     error: Mapped[str | None] = mapped_column(Text)
@@ -87,7 +100,9 @@ class Document(Base):
 
 class DocumentChunk(Base):
     """One chunk of a document, as it is (or will be) uploaded to the Knowledge Base.
-    Re-chunking a document replaces all its rows. Deleting the document deletes them (ON DELETE CASCADE)."""
+    Re-chunking a document replaces all its rows, but a chunk whose text is unchanged keeps its upload state
+    (s3_key, kb_hash, kb_status), so it is not uploaded and embedded again. Deleting the document deletes
+    them (ON DELETE CASCADE); their files in the Knowledge Base go through kb_deletions."""
 
     __tablename__ = "document_chunks"
     __table_args__ = (
@@ -103,13 +118,33 @@ class DocumentChunk(Base):
     text: Mapped[str] = mapped_column(Text, nullable=False)
     page: Mapped[int | None] = mapped_column(Integer)  # page the chunk starts on (PDF only)
     section: Mapped[str | None] = mapped_column(String(500))  # "Chapter 3 › Sleep"
+    # which children the chunk is about: baby | toddler | preschool | school | teen | all (search can filter)
+    age_group: Mapped[str | None] = mapped_column(String(20))
     char_count: Mapped[int] = mapped_column(Integer, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)  # sha256 of `text`
     # set when uploaded: the S3 key of the chunk file (its metadata is <key>.metadata.json)
     s3_key: Mapped[str | None] = mapped_column(String(500))
+    # sha256 of what was last uploaded (key + text + metadata): equal and INDEXED = nothing to upload again
+    kb_hash: Mapped[str | None] = mapped_column(String(64))
     # Bedrock's document status (INDEXED, FAILED, ...) and its reason, from the last poll
     kb_status: Mapped[str | None] = mapped_column(String(40))
     kb_status_reason: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(TIMESTAMPAware(timezone=True), nullable=False, default=_now)
 
     document: Mapped[Document] = relationship(back_populates="chunks")
+
+
+class KbDeletion(Base):
+    """A chunk file to remove from the Knowledge Base and S3: its text is no longer in the document
+    (replaced), its key changed (another category), or its document was deleted or archived. The worker
+    removes it and then this row. No foreign key, so it outlives a deleted document."""
+
+    __tablename__ = "kb_deletions"
+    __table_args__ = (UniqueConstraint("s3_key", name="uq_kb_deletions_s3_key"),)
+
+    id: Mapped[uuid.UUID] = mapped_column(GUID, primary_key=True, default=uuid.uuid4)
+    s3_key: Mapped[str] = mapped_column(String(500), nullable=False)
+    document_id: Mapped[str] = mapped_column(String(120), nullable=False)  # for logs and review only
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    error: Mapped[str | None] = mapped_column(Text)  # last failure, never document text
+    created_at: Mapped[datetime] = mapped_column(TIMESTAMPAware(timezone=True), nullable=False, default=_now)

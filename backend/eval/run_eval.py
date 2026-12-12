@@ -15,6 +15,13 @@ otherwise identical settings, and writes ONE comparison report: eval/results/<da
 the answer model (hit@1, hit@RERANK_TOP_N, reciprocal rank -> MRR), context size (passages / characters
 sent to the answer model), rerank latency / error / dropped-all.
 
+Document-update cases (`setup:` in cases.yaml): before the question, the listed documents are sent through
+the real ingestion service and worker (create / replace / patch / delete, in order) into an in-memory
+database and a LOCAL Knowledge Base (FakeKnowledgeWriter: the chunk files the pipeline uploaded, searched by
+word overlap instead of vectors); the graph's search reads that instead of Bedrock for this case. The models
+stay as configured. The real Knowledge Base is never written. Check `knowledge_clean`: every chunk row is
+searchable exactly once and nothing obsolete is left (no duplicates).
+
 Throttling: a case is THROTTLED when Bedrock answered ThrottlingException, either as an error or inside a node
 that then fell back (router / emergency check / guardrail log a warning). Such a case is retried up to
 --retries times with exponential backoff; if it is still throttled it is reported separately and left out of
@@ -29,14 +36,18 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import logging
 import math
 import re
 import subprocess
 import sys
+import tempfile
 import time
 import unicodedata
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
@@ -62,6 +73,8 @@ CHECKS = (
     "retrieval_hit",
     "citation_ok",
     "forbidden_absent",
+    "required_present",
+    "knowledge_clean",
     "flags_ok",
     "analysis_ok",
     "ask_ok",
@@ -78,6 +91,8 @@ SHORT = {
     "retrieval_hit": "ret",
     "citation_ok": "cit",
     "forbidden_absent": "fbd",
+    "required_present": "req",
+    "knowledge_clean": "kbc",
     "flags_ok": "flg",
 }
 ANSWER_EXCERPT_CHARS = 300
@@ -94,6 +109,7 @@ class Case:
     expected: dict
     history: list[dict] = field(default_factory=list)
     note: str | None = None
+    setup: dict | None = None  # documents to ingest into a local Knowledge Base first (local_documents)
 
 
 def load_cases(path: Path) -> list[Case]:
@@ -119,6 +135,7 @@ def load_cases(path: Path) -> list[Case]:
                 expected=expected,
                 history=raw.get("history") or [],
                 note=raw.get("note"),
+                setup=raw.get("setup"),
             )
         )
     return cases
@@ -166,8 +183,9 @@ def _source_found(source: dict, items: list[dict], title_key: str) -> bool:
     return False
 
 
-def score(case: Case, final: dict) -> dict[str, bool | None]:
-    """One entry per check: True / False, or None when the case doesn't check it."""
+def score(case: Case, final: dict, knowledge: dict | None = None) -> dict[str, bool | None]:
+    """One entry per check: True / False, or None when the case doesn't check it. `knowledge`: what
+    local_documents reported for a case with `setup`."""
     exp = case.expected
     route = final.get("route") or {}
     passages = final.get("passages") or []
@@ -207,6 +225,13 @@ def score(case: Case, final: dict) -> dict[str, bool | None]:
         results["forbidden_absent"] = not any(
             re.search(pattern, answer, re.IGNORECASE) for pattern in exp["must_not_contain"]
         )
+    if exp.get("must_contain"):
+        results["required_present"] = all(
+            re.search(pattern, answer, re.IGNORECASE) for pattern in exp["must_contain"]
+        )
+    if knowledge is not None:
+        wanted = exp.get("setup_results")
+        results["knowledge_clean"] = knowledge["clean"] and (wanted is None or knowledge["results"] == wanted)
     if exp.get("flags"):
         results["flags_ok"] = set(exp["flags"]) <= set(flags)
     return results
@@ -376,6 +401,13 @@ async def run_case(case: Case, run: int, retries: int = 0, backoff: float = 5.0)
 
 
 async def _run_once(case: Case, run: int) -> Result:
+    if case.setup:
+        async with local_documents(case.setup) as knowledge:
+            return await _run_graph(case, run, knowledge)
+    return await _run_graph(case, run, None)
+
+
+async def _run_graph(case: Case, run: int, knowledge: dict | None) -> Result:
     state = {"question": case.question, "language": case.language, "history": case.history}
     started = time.perf_counter()
     tracer = GraphTracer()
@@ -395,20 +427,111 @@ async def _run_once(case: Case, run: int) -> Result:
             usage=trace_usage(tracer),
         )
     latency = time.perf_counter() - started
-    checks = score(case, final)
+    checks = score(case, final, knowledge)
     passed = all(v is not False for v in checks.values())
+    actual = _actual(final)
+    if knowledge is not None:
+        actual["knowledge"] = knowledge
     return Result(
         case.id,
         run,
         passed,
         checks,
         latency,
-        actual=_actual(final),
+        actual=actual,
         expected=case.expected,
         note=case.note,
         metrics=retrieval_metrics(case, final, get_settings().rerank_top_n),
         usage=trace_usage(tracer),
     )
+
+
+# ---------- document-update cases: a local Knowledge Base ----------
+
+SETUP_DEFAULTS = {"source_app": "school", "source": "post", "language": "hy", "category": "school"}
+
+
+@asynccontextmanager
+async def local_documents(setup: dict) -> AsyncIterator[dict]:
+    """Ingest `setup["documents"]` (in order) with the real ingestion service + worker into an in-memory
+    database and a FakeKnowledgeWriter, and point the graph's Knowledge Base search at it. Yields what
+    happened: each step's result, the counts and `clean` (every chunk row searchable once, nothing obsolete
+    left, nothing waiting for removal). Restores the settings and the search afterwards."""
+    from sqlalchemy import func, select
+    from sqlalchemy.ext.asyncio import async_sessionmaker
+    from sqlalchemy.pool import StaticPool
+
+    from app.chat.ai.knowledge import kb
+    from app.core.db import create_engine
+    from app.ingestion.api import service
+    from app.ingestion.api.schemas import metadata_adapter
+    from app.ingestion.models import Document, DocumentChunk, FileType, KbDeletion
+    from app.ingestion.pipeline import worker
+    from app.ingestion.pipeline.kb_writer import FakeKnowledgeWriter
+    from app.ingestion.storage import LocalStorage
+    from app.models import Base
+
+    engine = create_engine("sqlite+aiosqlite://", poolclass=StaticPool)
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    writer = FakeKnowledgeWriter()
+    settings = get_settings()
+    saved = (settings.knowledge_provider, kb._bedrock_search_async)
+
+    async def search(query: str, collection: str, k: int, age_group: str | None = None) -> list:
+        results = writer.retrieve(query, collection, k, age_group)
+        return [kb._to_passage(r, i, collection) for i, r in enumerate(results)]
+
+    try:
+        with tempfile.TemporaryDirectory(prefix="eval-ingest-") as tmp:
+            storage = LocalStorage(Path(tmp))
+            results = []
+            for item in setup["documents"]:
+                action = item.get("action", "add")
+                meta = {**SETUP_DEFAULTS, "published_at": "2026-12-01T09:00:00Z", **item["metadata"]}
+                if action == "delete":
+                    await service.delete_document(sessions, storage, meta["source_app"], meta["source_id"])
+                    results.append("deleted")
+                elif action == "patch":
+                    changes = item["changes"]
+                    outcome = await service.patch_document(
+                        sessions, meta["source_app"], meta["source_id"], changes
+                    )
+                    results.append(outcome.result)
+                else:
+                    data = (str(item["text"]).strip() + "\n").encode("utf-8")
+                    content = service.NewContent(
+                        file_type=FileType.MD,
+                        size_bytes=len(data),
+                        content_hash=hashlib.sha256(data).hexdigest(),
+                        data=data,
+                    )
+                    create = service.replace_document if action == "replace" else service.create_document
+                    outcome = await create(sessions, storage, metadata_adapter.validate_python(meta), content)
+                    results.append(outcome.result)
+                for _ in range(10):  # the worker until nothing moves
+                    if not any((await worker.run_once(sessions, storage, writer, settings)).values()):
+                        break
+            async with sessions() as s:
+                keys = set((await s.execute(select(DocumentChunk.s3_key))).scalars())
+                documents = await s.scalar(select(func.count()).select_from(Document))
+                pending = await s.scalar(select(func.count()).select_from(KbDeletion))
+            indexed = {uri.removeprefix(writer.uri("")) for uri in writer.indexed}
+            knowledge = {
+                "results": results,
+                "documents": documents,
+                "chunk_rows": len(keys),
+                "kb_chunks": len(indexed),
+                "embedded_total": len(writer.ingested),
+                "clean": keys == indexed and pending == 0,
+            }
+            settings.knowledge_provider = "bedrock"
+            kb._bedrock_search_async = search
+            yield knowledge
+    finally:
+        settings.knowledge_provider, kb._bedrock_search_async = saved
+        await engine.dispose()
 
 
 def trace_usage(tracer: GraphTracer) -> dict:

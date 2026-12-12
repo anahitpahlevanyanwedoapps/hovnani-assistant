@@ -1,7 +1,9 @@
 """Where original files are kept. `Storage` is the interface; `LocalStorage` is the only provider for now
 (an S3 provider can implement the same methods later, with the same keys).
 
-Key layout (provider-independent, stored in documents.file_path): "<document_id>/original.<ext>".
+Key layout (provider-independent, stored in documents.file_path): "<document_id>/original.<ext>" for the
+first version, "<document_id>/v<N>/original.<ext>" for a replacement (the old file is removed once the new one
+is in the database).
 """
 
 import asyncio
@@ -26,22 +28,27 @@ def _check_document_id(document_id: str) -> None:
         raise ValueError("invalid document_id for storage")
 
 
-def storage_key(document_id: str, file_type: FileType) -> str:
+def storage_key(document_id: str, file_type: FileType, version: int = 1) -> str:
     _check_document_id(document_id)
-    return f"{document_id}/original.{FileType(file_type).value}"
+    folder = document_id if version <= 1 else f"{document_id}/v{int(version)}"
+    return f"{folder}/original.{FileType(file_type).value}"
 
 
 class Storage(Protocol):
-    async def save_bytes(self, document_id: str, file_type: FileType, data: bytes) -> str:
-        """Store `data`; returns the storage key. FileExistsError if the document already has a file."""
+    async def save_bytes(self, document_id: str, file_type: FileType, data: bytes, version: int = 1) -> str:
+        """Store `data`; returns the storage key. FileExistsError if that version already has a file."""
         ...
 
-    async def save_file(self, document_id: str, file_type: FileType, src: Path) -> str:
+    async def save_file(self, document_id: str, file_type: FileType, src: Path, version: int = 1) -> str:
         """Store a local temp file (it is moved away); returns the storage key."""
         ...
 
     async def delete(self, document_id: str) -> None:
-        """Remove everything stored for this document. No error if nothing is there."""
+        """Remove everything stored for this document (every version). No error if nothing is there."""
+        ...
+
+    async def delete_key(self, key: str) -> None:
+        """Remove one stored file (an old version). No error if it is not there."""
         ...
 
     def local_path(self, key: str) -> AbstractAsyncContextManager[Path]:
@@ -69,19 +76,32 @@ class LocalStorage:
             raise FileNotFoundError(f"not stored: {key}")
         yield path  # the stored file itself: read it, never change or delete it
 
-    async def save_bytes(self, document_id: str, file_type: FileType, data: bytes) -> str:
-        key = storage_key(document_id, file_type)
+    async def save_bytes(self, document_id: str, file_type: FileType, data: bytes, version: int = 1) -> str:
+        key = storage_key(document_id, file_type, version)
         await asyncio.to_thread(self._write_bytes, self.root / key, data)
         return key
 
-    async def save_file(self, document_id: str, file_type: FileType, src: Path) -> str:
-        key = storage_key(document_id, file_type)
+    async def save_file(self, document_id: str, file_type: FileType, src: Path, version: int = 1) -> str:
+        key = storage_key(document_id, file_type, version)
         await asyncio.to_thread(self._move_file, self.root / key, Path(src))
         return key
 
     async def delete(self, document_id: str) -> None:
         _check_document_id(document_id)
         await asyncio.to_thread(shutil.rmtree, self.root / document_id, True)
+
+    async def delete_key(self, key: str) -> None:
+        path = self.path_of(key)
+        await asyncio.to_thread(self._remove_file, path, self.root)
+
+    @staticmethod
+    def _remove_file(path: Path, root: Path) -> None:
+        path.unlink(missing_ok=True)
+        folder = path.parent
+        # a "v<N>" folder left empty goes too (never the document folder or the root)
+        is_version_folder = folder.parent != root and folder.name.startswith("v")
+        if is_version_folder and folder.is_dir() and not any(folder.iterdir()):
+            folder.rmdir()
 
     @staticmethod
     def _prepare(target: Path) -> None:

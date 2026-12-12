@@ -8,6 +8,7 @@ what citations show.
 from dataclasses import dataclass
 
 from app.ingestion.pipeline.types import Chunk
+from app.knowledge.labels import ALL_AGES, effective_labels
 
 _LABELS = {
     "hy": {"book": "Գիրք", "post": "Գրառում", "section": "Բաժին", "published": "Հրապարակված"},
@@ -32,6 +33,12 @@ class DocumentInfo:
     meta: dict
     file_type: str
     file_path: str
+    labels: dict | None = None  # automatic, from the last processing
+    label_overrides: dict | None = None  # a person's corrections
+
+    @property
+    def effective_labels(self) -> dict:
+        return effective_labels(self.labels, self.label_overrides)
 
     @property
     def author(self) -> str | None:
@@ -61,8 +68,14 @@ def chunk_text(doc: DocumentInfo, chunk: Chunk) -> str:
     return f"{header(doc, chunk)}\n\n{chunk.text}"
 
 
-def kb_metadata(doc: DocumentInfo, chunk_index: int, page: int | None, section: str | None) -> dict[str, str]:
-    """The metadataAttributes of one chunk (docs/knowledge-contract.md). Strings only, no empty values."""
+def kb_metadata(
+    doc: DocumentInfo, page: int | None, section: str | None, age_group: str | None = None
+) -> dict[str, str]:
+    """The metadataAttributes of one chunk (docs/knowledge-contract.md). Strings only, no empty values.
+
+    No chunk_index (nor version): a chunk that only moved, or a document re-uploaded unchanged, keeps the
+    same metadata, so it is not uploaded and embedded again. Labels: `age_group` (the chunk's, "all" when
+    unknown; search can filter on it) and `topics` (the document's, comma-separated)."""
     values = {
         "collection": doc.category,
         "source_type": doc.source,
@@ -72,14 +85,17 @@ def kb_metadata(doc: DocumentInfo, chunk_index: int, page: int | None, section: 
         "document_id": doc.document_id,
         "source_app": doc.source_app,
         "language": doc.language,
-        "chunk_index": str(chunk_index),
         "page": str(page) if page is not None else None,
         "section": section,
         "published_at": doc.published_date,
+        "age_group": age_group or ALL_AGES,
+        "topics": ",".join(doc.effective_labels["topics"]),
     }
     return {k: str(v)[:_MAX_VALUE_CHARS] for k, v in values.items() if v not in (None, "")}
 
 
-def s3_key(prefix: str, doc: DocumentInfo, chunk_index: int) -> str:
-    """<prefix><collection>/<books|posts>/<document_id>/chunk-0007.md (metadata: <key>.metadata.json)."""
-    return f"{prefix}{doc.category}/{doc.source}s/{doc.document_id}/chunk-{chunk_index:04d}.md"
+def s3_key(prefix: str, doc: DocumentInfo, content_hash: str) -> str:
+    """<prefix><collection>/<books|posts>/<document_id>/<first 16 hex of the chunk's sha256>.md
+    (metadata: <key>.metadata.json). Named by content, not position: an unchanged chunk keeps its key
+    when the document is replaced, and a changed one gets a new key (the old one is deleted)."""
+    return f"{prefix}{doc.category}/{doc.source}s/{doc.document_id}/{content_hash[:16]}.md"

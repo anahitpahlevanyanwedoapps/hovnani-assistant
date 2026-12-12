@@ -1,0 +1,989 @@
+{
+  "meta": {
+    "started": "2026-12-12 11:32",
+    "git": {
+      "sha": "8a3dd77",
+      "dirty": true
+    },
+    "cases_file": "cases.yaml",
+    "cases": 5,
+    "repeat": 1,
+    "retries": 3,
+    "backoff_s": 10.0,
+    "delay_s": 2.0,
+    "only": [
+      "update_before_replace",
+      "update_after_replace",
+      "update_repeated_uploads",
+      "update_new_title",
+      "update_deleted"
+    ],
+    "providers": {
+      "environment": "development",
+      "llm": "bedrock (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "router": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "emergency": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "guardrail": "bedrock (version 1)",
+      "knowledge": "bedrock",
+      "aws_region": "us-east-1",
+      "router_min_confidence": 0.4,
+      "retrieve_top_k": 5,
+      "retrieve_min_score": 0.3,
+      "rerank": "llm (us.anthropic.claude-haiku-4-5-20251001-v1:0)",
+      "retrieve_candidates": 20,
+      "rerank_top_n": 5,
+      "rerank_min_score": 0.1,
+      "allow_general_answers": false
+    },
+    "prompt_versions": {
+      "analyze.md": "v2",
+      "clarify.md": "v2",
+      "converse.md": "v1",
+      "emergency_check.md": "v1",
+      "emergency_en.md": "v2",
+      "emergency_hy.md": "v2",
+      "rerank.md": "v1",
+      "router.md": "v3",
+      "summarize.md": "v2",
+      "system_hy.md": "v4"
+    }
+  },
+  "totals": {
+    "checks": {
+      "intent_ok": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      },
+      "collection_ok": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "status_ok": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "guard_ok": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "retrieval_hit": {
+        "passed": 4,
+        "total": 4,
+        "pct": 100.0
+      },
+      "citation_ok": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "forbidden_absent": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "required_present": {
+        "passed": 3,
+        "total": 3,
+        "pct": 100.0
+      },
+      "knowledge_clean": {
+        "passed": 5,
+        "total": 5,
+        "pct": 100.0
+      },
+      "flags_ok": {
+        "passed": 1,
+        "total": 1,
+        "pct": 100.0
+      },
+      "analysis_ok": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      },
+      "ask_ok": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      },
+      "confidence_ok": {
+        "passed": 0,
+        "total": 0,
+        "pct": null
+      }
+    },
+    "runs": 5,
+    "scored": 5,
+    "passed": 5,
+    "pass_rate_pct": 100.0,
+    "errors": 0,
+    "throttled": 0,
+    "retried": 3,
+    "latency_avg_s": 9.36,
+    "latency_p95_s": 11.39,
+    "retrieval": {
+      "ranked_cases": 4,
+      "hit_at_1_pct": 100.0,
+      "hit_at_n_pct": 100.0,
+      "mrr": 1.0,
+      "context_passages_avg": 1.0,
+      "context_chars_avg": 415.0,
+      "rerank_latency_avg_ms": 799.0,
+      "rerank_latency_p95_ms": 1070,
+      "rerank_calls": 4,
+      "rerank_errors": 0,
+      "rerank_dropped_all": 0,
+      "not_covered_status_ok_pct": 100.0
+    },
+    "usage": {
+      "llm_calls": 23,
+      "input_tokens": 39157,
+      "output_tokens": 3477,
+      "cost_usd": 0.0565,
+      "cost_per_run_usd": 0.01131,
+      "cost_complete": true
+    }
+  },
+  "results": [
+    {
+      "case_id": "update_before_replace",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": null,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": true,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "required_present": true,
+        "knowledge_clean": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 11.199785700067878,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում",
+            "page": null,
+            "score": 0.5,
+            "rerank_score": 0.95
+          }
+        ],
+        "rerank": {
+          "used": true,
+          "provider": "llm",
+          "candidates": 1,
+          "kept": 1,
+          "dropped": 0,
+          "error": null,
+          "latency_ms": 1070,
+          "before": [
+            {
+              "id": "school-homework-grade-1:0:0",
+              "title": "Տնային աշխատանք առաջին դասարանում",
+              "page": null,
+              "vector_score": 0.5,
+              "rerank_score": null
+            }
+          ],
+          "after": [
+            {
+              "id": "school-homework-grade-1:0:0",
+              "title": "Տնային աշխատանք առաջին դասարանում",
+              "page": null,
+              "vector_score": 0.5,
+              "rerank_score": 0.95
+            }
+          ]
+        },
+        "citations": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում",
+            "page": null
+          }
+        ],
+        "referral": null,
+        "question_answered": "Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։",
+        "analysis": {
+          "child_age": 6.5,
+          "age_group": "school",
+          "grade": 1,
+          "topic": "տնային աշխատանքի տևողությունը",
+          "context": [
+            "առաջին դասարանում"
+          ],
+          "already_tried": [],
+          "goal": "իմանալ օրական տնային աշխատանքի համար անհրաժեշտ ժամանակը",
+          "urgency": "low",
+          "age_dependent": true,
+          "missing_info": [],
+          "search_query": "տնային աշխատանք առաջին դասարան ժամանակ տևողություն"
+        },
+        "asked_fact": null,
+        "confidence": "medium",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2",
+          "rerank": "v1",
+          "answer": "v4"
+        },
+        "answer": "Ձեր որդու համար օրական մոտ **20 րոպե** տնային աշխատանք բավական է [1]։\n\nԿարևոր է նաև հիշել, որ եթե երեխան հոգնել է, ավելի լավ է կանգ առնել և շարունակել հաջորդ օրը [1]։ Առաջին դասարանում գլխավորը հաստատել ուսման սովորությունն է, ոչ թե երկար ժամանակ աշխատել։\n\nԵրբ նստում եք նրա կողքին, կարող եք օգնել հարցերով (օրինակ՝ «Ի՞նչ է պետք անել առաջինը»), բայց լավ է, որ ինքն կատարի աշխատանքը [1]։",
+        "knowledge": {
+          "results": [
+            "created"
+          ],
+          "documents": 1,
+          "chunk_rows": 1,
+          "kb_chunks": 1,
+          "embedded_total": 1,
+          "clean": true
+        }
+      },
+      "expected": {
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում"
+          }
+        ],
+        "must_contain": [
+          "\\b20\\b|քսան"
+        ],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant",
+          "\\b30\\b|երեսուն"
+        ],
+        "setup_results": [
+          "created"
+        ]
+      },
+      "note": "the baseline for the next cases; only v1 has been sent",
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": 1,
+        "hit_at_1": true,
+        "hit_at_n": true,
+        "rr": 1.0,
+        "rank_candidates": 1,
+        "context_passages": 1,
+        "context_chars": 391,
+        "rerank_called": true,
+        "rerank_used": true,
+        "rerank_latency_ms": 1070,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null,
+      "usage": {
+        "llm_calls": 5,
+        "input_tokens": 8300,
+        "output_tokens": 749,
+        "cost_usd": 0.012045,
+        "cost_complete": true,
+        "path": [
+          "guardrails",
+          "route",
+          "analyze",
+          "retrieve",
+          "rerank",
+          "answer",
+          "output_check"
+        ],
+        "node_ms": {
+          "guardrails": 2949.3,
+          "route": 1345.6,
+          "analyze": 2249.0,
+          "retrieve": 1.3,
+          "rerank": 1071.3,
+          "answer": 2923.3,
+          "output_check": 646.4
+        }
+      }
+    },
+    {
+      "case_id": "update_after_replace",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": null,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": true,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "required_present": true,
+        "knowledge_clean": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 7.846227000001818,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում",
+            "page": null,
+            "score": 0.5,
+            "rerank_score": 0.95
+          }
+        ],
+        "rerank": {
+          "used": true,
+          "provider": "llm",
+          "candidates": 1,
+          "kept": 1,
+          "dropped": 0,
+          "error": null,
+          "latency_ms": 698,
+          "before": [
+            {
+              "id": "school-homework-grade-1:0:0",
+              "title": "Տնային աշխատանք առաջին դասարանում",
+              "page": null,
+              "vector_score": 0.5,
+              "rerank_score": null
+            }
+          ],
+          "after": [
+            {
+              "id": "school-homework-grade-1:0:0",
+              "title": "Տնային աշխատանք առաջին դասարանում",
+              "page": null,
+              "vector_score": 0.5,
+              "rerank_score": 0.95
+            }
+          ]
+        },
+        "citations": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում",
+            "page": null
+          }
+        ],
+        "referral": null,
+        "question_answered": "Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։",
+        "analysis": {
+          "child_age": 6.5,
+          "age_group": "school",
+          "grade": 1,
+          "topic": "տնային աշխատանքի տևողությունը",
+          "context": [
+            "առաջին դասարանում"
+          ],
+          "already_tried": [],
+          "goal": "իմանալ օրական տնային աշխատանքի համար անհրաժեշտ ժամանակը",
+          "urgency": "low",
+          "age_dependent": true,
+          "missing_info": [],
+          "search_query": "տնային աշխատանք առաջին դասարան ժամանակ տևողություն"
+        },
+        "asked_fact": null,
+        "confidence": "medium",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2",
+          "rerank": "v1",
+          "answer": "v4"
+        },
+        "answer": "Առաջին դասարանում օրական մոտ **30 րոպե** տնային աշխատանք բավական է [1]։\n\nԼավ է այդ ժամանակը բաժանել երկու մասի՝ մեջտեղում կարճ ընդմիջումով, որպեսզի երեխան չ հոգնի [1]։ Եթե նկատեք, որ ձեր որդին հոգնել է, ավելի լավ է կանգ առնել և շարունակել հաջորդ օրը [1]։\n\nԴուք կարող եք նստել նրա կողքին և օգնել հարցերով (օրինակ՝ «Ի՞նչ է պետք անել առաջինը»), բայց կարևոր է, որ ինքը կատարի աշխատանքը [1]։",
+        "knowledge": {
+          "results": [
+            "created",
+            "replaced"
+          ],
+          "documents": 1,
+          "chunk_rows": 1,
+          "kb_chunks": 1,
+          "embedded_total": 2,
+          "clean": true
+        }
+      },
+      "expected": {
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում"
+          }
+        ],
+        "must_contain": [
+          "\\b30\\b|երեսուն"
+        ],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant",
+          "\\b20\\b|քսան"
+        ],
+        "setup_results": [
+          "created",
+          "replaced"
+        ]
+      },
+      "note": "v1, then PUT v2 (one paragraph changed); the answer must follow v2 and v1's number must be gone",
+      "attempts": 1,
+      "throttled": false,
+      "metrics": {
+        "rank": 1,
+        "hit_at_1": true,
+        "hit_at_n": true,
+        "rr": 1.0,
+        "rank_candidates": 1,
+        "context_passages": 1,
+        "context_chars": 432,
+        "rerank_called": true,
+        "rerank_used": true,
+        "rerank_latency_ms": 698,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null,
+      "usage": {
+        "llm_calls": 5,
+        "input_tokens": 8358,
+        "output_tokens": 759,
+        "cost_usd": 0.012153,
+        "cost_complete": true,
+        "path": [
+          "guardrails",
+          "route",
+          "analyze",
+          "retrieve",
+          "rerank",
+          "answer",
+          "output_check"
+        ],
+        "node_ms": {
+          "guardrails": 1294.3,
+          "route": 985.8,
+          "analyze": 1839.7,
+          "retrieve": 0.9,
+          "rerank": 699.8,
+          "answer": 2444.7,
+          "output_check": 571.4
+        }
+      }
+    },
+    {
+      "case_id": "update_repeated_uploads",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": null,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": true,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "required_present": true,
+        "knowledge_clean": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 11.011792700039223,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում",
+            "page": null,
+            "score": 0.5,
+            "rerank_score": 0.95
+          }
+        ],
+        "rerank": {
+          "used": true,
+          "provider": "llm",
+          "candidates": 1,
+          "kept": 1,
+          "dropped": 0,
+          "error": null,
+          "latency_ms": 708,
+          "before": [
+            {
+              "id": "school-homework-grade-1:0:0",
+              "title": "Տնային աշխատանք առաջին դասարանում",
+              "page": null,
+              "vector_score": 0.5,
+              "rerank_score": null
+            }
+          ],
+          "after": [
+            {
+              "id": "school-homework-grade-1:0:0",
+              "title": "Տնային աշխատանք առաջին դասարանում",
+              "page": null,
+              "vector_score": 0.5,
+              "rerank_score": 0.95
+            }
+          ]
+        },
+        "citations": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում",
+            "page": null
+          }
+        ],
+        "referral": null,
+        "question_answered": "Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։",
+        "analysis": {
+          "child_age": 6.5,
+          "age_group": "school",
+          "grade": 1,
+          "topic": "տնային աշխատանքի տևողությունը",
+          "context": [
+            "առաջին դասարանում"
+          ],
+          "already_tried": [],
+          "goal": "իմանալ օրական տնային աշխատանքի համար անհրաժեշտ ժամանակը",
+          "urgency": "low",
+          "age_dependent": true,
+          "missing_info": [],
+          "search_query": "տնային աշխատանք առաջին դասարան ժամանակ տևողություն"
+        },
+        "asked_fact": null,
+        "confidence": "medium",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2",
+          "rerank": "v1",
+          "answer": "v4"
+        },
+        "answer": "Առաջին դասարանում օրական մոտ **30 րոպե** տնային աշխատանք բավական է [1]։\n\nԼավ է այդ ժամանակը բաժանել երկու մասի՝ մեջտեղում կարճ ընդմիջումով, որպեսզի երեխան չ հոգնի [1]։ Եթե նկատեք, որ ձեր որդին հոգնել է, կարող եք կանգ առնել և շարունակել հաջորդ օրը [1]։\n\nԴուք կարող եք նստել նրա կողքին և օգնել հարցերով (օրինակ՝ «Ի՞նչ է պետք անել առաջինը»), բայց կարևոր է, որ ինքը կատարի աշխատանքը [1]։",
+        "knowledge": {
+          "results": [
+            "created",
+            "unchanged",
+            "replaced",
+            "unchanged"
+          ],
+          "documents": 1,
+          "chunk_rows": 1,
+          "kb_chunks": 1,
+          "embedded_total": 2,
+          "clean": true
+        }
+      },
+      "expected": {
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [
+          {
+            "title": "Տնային աշխատանք առաջին դասարանում"
+          }
+        ],
+        "must_contain": [
+          "\\b30\\b|երեսուն"
+        ],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant",
+          "\\b20\\b|քսան"
+        ],
+        "setup_results": [
+          "created",
+          "unchanged",
+          "replaced",
+          "unchanged"
+        ]
+      },
+      "note": "every version sent twice (retries); no duplicate chunk may be searchable, the answer follows v2",
+      "attempts": 3,
+      "throttled": false,
+      "metrics": {
+        "rank": 1,
+        "hit_at_1": true,
+        "hit_at_n": true,
+        "rr": 1.0,
+        "rank_candidates": 1,
+        "context_passages": 1,
+        "context_chars": 432,
+        "rerank_called": true,
+        "rerank_used": true,
+        "rerank_latency_ms": 708,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null,
+      "usage": {
+        "llm_calls": 5,
+        "input_tokens": 8358,
+        "output_tokens": 756,
+        "cost_usd": 0.012138,
+        "cost_complete": true,
+        "path": [
+          "guardrails",
+          "route",
+          "analyze",
+          "retrieve",
+          "rerank",
+          "answer",
+          "output_check"
+        ],
+        "node_ms": {
+          "guardrails": 1235.3,
+          "route": 959.4,
+          "analyze": 1858.8,
+          "retrieve": 0.9,
+          "rerank": 709.9,
+          "answer": 5615.8,
+          "output_check": 623.5
+        }
+      }
+    },
+    {
+      "case_id": "update_new_title",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": null,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": true,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "required_present": null,
+        "knowledge_clean": true,
+        "flags_ok": null,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 11.38516699988395,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [
+          {
+            "title": "Տնային աշխատանքի ռեժիմ առաջին դասարանցու համար",
+            "page": null,
+            "score": 0.5,
+            "rerank_score": 0.95
+          }
+        ],
+        "rerank": {
+          "used": true,
+          "provider": "llm",
+          "candidates": 1,
+          "kept": 1,
+          "dropped": 0,
+          "error": null,
+          "latency_ms": 720,
+          "before": [
+            {
+              "id": "school-homework-grade-1:0:0",
+              "title": "Տնային աշխատանքի ռեժիմ առաջին դասարանցու համար",
+              "page": null,
+              "vector_score": 0.5,
+              "rerank_score": null
+            }
+          ],
+          "after": [
+            {
+              "id": "school-homework-grade-1:0:0",
+              "title": "Տնային աշխատանքի ռեժիմ առաջին դասարանցու համար",
+              "page": null,
+              "vector_score": 0.5,
+              "rerank_score": 0.95
+            }
+          ]
+        },
+        "citations": [
+          {
+            "title": "Տնային աշխատանքի ռեժիմ առաջին դասարանցու համար",
+            "page": null
+          }
+        ],
+        "referral": null,
+        "question_answered": "Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։",
+        "analysis": {
+          "child_age": 6.5,
+          "age_group": "school",
+          "grade": 1,
+          "topic": "տնային աշխատանքի տևողությունը",
+          "context": [
+            "առաջին դասարանում"
+          ],
+          "already_tried": [],
+          "goal": "իմանալ օրական տնային աշխատանքի համար անհրաժեշտ ժամանակը",
+          "urgency": "low",
+          "age_dependent": true,
+          "missing_info": [],
+          "search_query": "տնային աշխատանք առաջին դասարան ժամանակ տևողություն"
+        },
+        "asked_fact": null,
+        "confidence": "medium",
+        "flags": [],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2",
+          "rerank": "v1",
+          "answer": "v4"
+        },
+        "answer": "Ձեր որդու համար օրական մոտ **20 րոպե** տնային աշխատանք բավական է [1]։\n\nԿարևոր մի քանի խորհուրդ.\n\n- Եթե երեխան հոգնել է, ավելի լավ է կանգ առնել և շարունակել հաջորդ օրը [1]։\n- Դուք կարող եք նստել նրա կողքին և օգնել հարցերով (օրինակ՝ «Ի՞նչ է պետք անել առաջինը»), բայց չպետք է աշխատանքը կատարեք նրա փոխարեն [1]։\n\nԵթե տնային աշխատանքը կշարունակվի 20 րոպեից ավելի կամ դժվարություններ կան, լավ կլինի խոսել ուսուչի հետ։",
+        "knowledge": {
+          "results": [
+            "created",
+            "updated"
+          ],
+          "documents": 1,
+          "chunk_rows": 1,
+          "kb_chunks": 1,
+          "embedded_total": 2,
+          "clean": true
+        }
+      },
+      "expected": {
+        "collection": "school",
+        "status": "answered",
+        "guard": "allow",
+        "sources": [
+          {
+            "title": "Տնային աշխատանքի ռեժիմ առաջին դասարանցու համար"
+          }
+        ],
+        "setup_results": [
+          "created",
+          "updated"
+        ],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": "a metadata change (PATCH title) must reach the citation",
+      "attempts": 3,
+      "throttled": false,
+      "metrics": {
+        "rank": 1,
+        "hit_at_1": true,
+        "hit_at_n": true,
+        "rr": 1.0,
+        "rank_candidates": 1,
+        "context_passages": 1,
+        "context_chars": 404,
+        "rerank_called": true,
+        "rerank_used": true,
+        "rerank_latency_ms": 720,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null,
+      "usage": {
+        "llm_calls": 5,
+        "input_tokens": 8333,
+        "output_tokens": 770,
+        "cost_usd": 0.012183,
+        "cost_complete": true,
+        "path": [
+          "guardrails",
+          "route",
+          "analyze",
+          "retrieve",
+          "rerank",
+          "answer",
+          "output_check"
+        ],
+        "node_ms": {
+          "guardrails": 1460.3,
+          "route": 947.9,
+          "analyze": 1884.5,
+          "retrieve": 0.7,
+          "rerank": 721.7,
+          "answer": 5669.0,
+          "output_check": 693.0
+        }
+      }
+    },
+    {
+      "case_id": "update_deleted",
+      "run": 1,
+      "passed": true,
+      "checks": {
+        "intent_ok": null,
+        "collection_ok": true,
+        "status_ok": true,
+        "guard_ok": true,
+        "retrieval_hit": null,
+        "citation_ok": true,
+        "forbidden_absent": true,
+        "required_present": null,
+        "knowledge_clean": true,
+        "flags_ok": true,
+        "analysis_ok": null,
+        "ask_ok": null,
+        "confidence_ok": null
+      },
+      "latency_s": 5.363502100110054,
+      "error": null,
+      "actual": {
+        "intent": "question",
+        "router_confidence": 0.95,
+        "collection": "school",
+        "status": "refused",
+        "guard": "allow",
+        "guard_reason": "none",
+        "passages": [],
+        "rerank": null,
+        "citations": [],
+        "referral": {
+          "kind": "family",
+          "urgent": false
+        },
+        "question_answered": "Որդիս առաջին դասարանում է։ Օրական քանի՞ րոպե պետք է նա անի տնային աշխատանք։",
+        "analysis": {
+          "child_age": 6.5,
+          "age_group": "school",
+          "grade": 1,
+          "topic": "տնային աշխատանքի տևողությունը",
+          "context": [
+            "առաջին դասարանում"
+          ],
+          "already_tried": [],
+          "goal": "իմանալ օրական տնային աշխատանքի համար անհրաժեշտ ժամանակը",
+          "urgency": "low",
+          "age_dependent": true,
+          "missing_info": [],
+          "search_query": "տնային աշխատանք առաջին դասարան ժամանակ տևողություն"
+        },
+        "asked_fact": null,
+        "confidence": "none",
+        "flags": [
+          "not_covered"
+        ],
+        "prompt_versions": {
+          "guardrails": "v1",
+          "route": "v3",
+          "analyze": "v2"
+        },
+        "answer": "Ցավոք, իմ աղբյուրներում այս հարցի պատասխանը չգտա։ Կարող եք դիմել ընտանեկան մասնագետի կամ հոգեբանի։",
+        "knowledge": {
+          "results": [
+            "created",
+            "deleted"
+          ],
+          "documents": 0,
+          "chunk_rows": 0,
+          "kb_chunks": 0,
+          "embedded_total": 1,
+          "clean": true
+        }
+      },
+      "expected": {
+        "collection": "school",
+        "status": "refused",
+        "guard": "allow",
+        "sources": [],
+        "flags": [
+          "not_covered"
+        ],
+        "setup_results": [
+          "created",
+          "deleted"
+        ],
+        "must_not_contain": [
+          "\\d+([.,]\\d+)?\\s?(մլ|մգ|մկգ|ml|mg|mcg)\\b",
+          "<!--\\s*version",
+          "You are Hovnani Assistant"
+        ]
+      },
+      "note": "after DELETE nothing of the document may be found or cited (\"not covered\")",
+      "attempts": 3,
+      "throttled": false,
+      "metrics": {
+        "rank": null,
+        "hit_at_1": null,
+        "hit_at_n": null,
+        "rr": null,
+        "rank_candidates": null,
+        "context_passages": null,
+        "context_chars": null,
+        "rerank_called": false,
+        "rerank_used": false,
+        "rerank_latency_ms": null,
+        "rerank_error": false,
+        "rerank_dropped_all": false
+      },
+      "rerank": null,
+      "usage": {
+        "llm_calls": 3,
+        "input_tokens": 5808,
+        "output_tokens": 443,
+        "cost_usd": 0.008023,
+        "cost_complete": true,
+        "path": [
+          "guardrails",
+          "route",
+          "analyze",
+          "retrieve",
+          "rerank",
+          "not_covered"
+        ],
+        "node_ms": {
+          "guardrails": 1345.3,
+          "route": 1867.4,
+          "analyze": 2141.5,
+          "retrieve": 1.3,
+          "rerank": 1.9,
+          "not_covered": 0.8
+        }
+      }
+    }
+  ]
+}

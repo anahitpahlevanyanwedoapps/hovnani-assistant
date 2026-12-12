@@ -221,6 +221,8 @@ def summarize_node(update: dict) -> dict:
             "age_remembered": bool(analysis.get("age_remembered")),
             "missing_info": len(analysis.get("missing_info") or []),
         }
+    if retrieval_filter := update.get("retrieval_filter"):
+        d["retrieval_filter"] = {k: retrieval_filter.get(k) for k in ("age_group", "relaxed")}
     if "passages" in update:
         passages = update.get("passages") or []
         d["passages"] = {

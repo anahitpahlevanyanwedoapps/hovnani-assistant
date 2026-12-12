@@ -93,7 +93,12 @@ async def test_text_post_is_stored(
 ) -> None:
     res = await send_text(ingest, "# Վերնագիր\n\nՏեքստ", fmt="markdown", tags=["sleep"], author="Մարիամ")
     assert res.status_code == 202, res.text
-    assert res.json() == {"document_id": "parenting-post-1", "status": "received"}
+    assert res.json() == {
+        "document_id": "parenting-post-1",
+        "status": "received",
+        "version": 1,
+        "result": "created",
+    }
 
     stored = storage_dir / "parenting-post-1" / "original.md"
     assert stored.read_text(encoding="utf-8") == "# Վերնագիր\n\nՏեքստ\n"
@@ -218,7 +223,7 @@ async def test_duplicate_source_id_is_409(ingest: AsyncClient, session_maker) ->
     res = await send_text(ingest, "a different text")
     assert res.status_code == 409
     assert res.json()["detail"]["code"] == "already_exists"
-    assert "updates are not supported yet" in res.json()["detail"]["message"]
+    assert "send it with PUT to replace it" in res.json()["detail"]["message"]
     assert await count_rows(session_maker, Document) == 1
 
 
@@ -260,7 +265,8 @@ async def test_document_text_is_never_logged(ingest: AsyncClient, caplog: pytest
     secret_text = "ԳԱՂՏՆԻ_ՏԵՔՍՏ unique-body-text"
     with caplog.at_level(logging.DEBUG, logger="app"):
         assert (await send_text(ingest, secret_text)).status_code == 202
-        assert (await send_text(ingest, secret_text)).status_code == 409
+        assert (await send_text(ingest, secret_text)).status_code == 200  # unchanged
+        assert (await send_text(ingest, secret_text + " 2")).status_code == 409
     ours = " | ".join(r.getMessage() for r in caplog.records if r.name.startswith("app."))
     assert "parenting-post-1" in ours
     assert "unique-body-text" not in ours
@@ -278,7 +284,12 @@ async def test_file_is_stored(
 ) -> None:
     res = await send_file(ingest, book_meta(), filename, data)
     assert res.status_code == 202, res.text
-    assert res.json() == {"document_id": "parenting-book-1", "status": "received"}
+    assert res.json() == {
+        "document_id": "parenting-book-1",
+        "status": "received",
+        "version": 1,
+        "result": "created",
+    }
     stored = storage_dir / "parenting-book-1" / f"original.{ext}"
     assert stored.read_bytes() == data
     assert [p.name for p in (storage_dir / "parenting-book-1").iterdir()] == [f"original.{ext}"]
